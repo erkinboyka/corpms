@@ -168,7 +168,7 @@
         const pending = document.createElement('div');
         pending.className = 'bumi-thinking';
         pending.setAttribute('role', 'status');
-        pending.innerHTML = '<span class="visually-hidden">' + bt('processing', 'Бими обрабатывает запрос') + '</span><i></i><i></i><i></i>';
+        pending.innerHTML = '<span class="visually-hidden">' + bt('processing', 'Bumi обрабатывает запрос') + '</span><i></i><i></i><i></i>';
         const face = document.querySelector('[data-bumi-face] svg, [data-ai-toggle] svg');
         if (face) {
             const portrait = document.createElement('span');

@@ -160,7 +160,7 @@ class BumiChannelsTest extends TestCase
         $this->assertSame(1, CrmLead::query()->where('company_id', $this->company->id)->count());
         $this->assertSame(1, BumiChannelMessage::query()->where('channel_id', $channel->id)->where('direction', 'in')->count());
 
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor='.$visitor)
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => $visitor])
             ->assertOk()
             ->assertJsonCount(1, 'messages')
             ->assertJsonPath('messages.0.direction', 'in');
@@ -189,7 +189,7 @@ class BumiChannelsTest extends TestCase
         app()->call([new ProcessBumiChannelMessage($incoming->id), 'handle']);
         $this->assertSame(1, BumiChannelMessage::query()->where('reply_to_id', $incoming->id)->count());
 
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor=visitor-key-abcdef123456')
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => 'visitor-key-abcdef123456'])
             ->assertOk()
             ->assertJsonCount(2, 'messages')
             ->assertJsonPath('messages.1.direction', 'out');
@@ -309,7 +309,7 @@ class BumiChannelsTest extends TestCase
         $oldToken = $channel->public_token;
         $this->post(route('bumi.settings.channel.token', $channel))->assertRedirect();
         $this->assertNotSame($oldToken, $channel->fresh()->public_token);
-        $this->getJson(route('bumi.channel.messages', ['channel' => $oldToken]).'?visitor=visitor-key-abcdef123456')->assertNotFound();
+        $this->getJson(route('bumi.channel.messages', ['channel' => $oldToken]), ['X-Bumi-Visitor' => 'visitor-key-abcdef123456'])->assertNotFound();
     }
 
     public function test_agent_settings_use_model_select_and_rich_editors(): void
@@ -454,7 +454,7 @@ class BumiChannelsTest extends TestCase
             'client_message_id' => 'since-1',
         ])->assertCreated()->assertJsonPath('message_id', $first->json('message_id'));
 
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor='.$visitor.'&since='.$first->json('message_id'))
+        $this->getJson(route('bumi.channel.messages', $channel).'?since='.$first->json('message_id'), ['X-Bumi-Visitor' => $visitor])
             ->assertOk()
             ->assertJsonCount(1, 'messages')
             ->assertJsonPath('messages.0.id', $second->json('message_id'))

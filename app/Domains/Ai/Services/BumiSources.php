@@ -21,6 +21,8 @@ final class BumiSources
     {
         $register = match ($name) {
             'finance_summary' => 'Финансовые операции', 'crm_pipeline_summary' => 'Сделки CRM',
+            'crm_pipeline_insights' => 'Воронка CRM', 'crm_stale_deals' => 'Сделки CRM без движения',
+            'crm_client_history' => 'История клиента CRM', 'crm_follow_up_draft' => 'Черновик CRM',
             'projects_summary' => 'Реестр проектов', 'inventory_stock_summary' => 'Остатки склада',
             'accounting_trial_balance' => 'Оборотно-сальдовая ведомость', 'bi_metrics_summary' => 'Показатели BI',
             'attendance_summary' => 'Журнал посещаемости', 'task_stats' => 'Аналитика задач',

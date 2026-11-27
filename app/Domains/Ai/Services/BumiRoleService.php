@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Ai\Services;
 
 use App\Domains\Ai\DTO\BumiRoleContext;
+use App\Models\CrmClient;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\LmsCourse;
@@ -24,10 +25,40 @@ class BumiRoleService
     {
         $request ??= request();
         $route = (string) ($request->route()?->getName() ?? '');
+
+        // /bumi/ask — отдельный POST-роут: роль страницы сохраняется сервером
+        // при рендере и здесь восстанавливается. Клиент не может подменить роль.
+        if ($route === 'bumi.ask' && $request->hasSession()) {
+            $stored = $request->session()->get('bumi.role_context');
+            $employee = $request->user()?->employee;
+            if (is_array($stored)
+                && is_array($stored['context'] ?? null)
+                && $employee instanceof Employee
+                && (int) ($stored['company_id'] ?? 0) === (int) $employee->company_id
+            ) {
+                return BumiRoleContext::fromArray($stored['context']);
+            }
+        }
+
         $role = $this->roleForRoute($route);
         [$context, $scenario] = $this->pageContext($request, $route, $role);
 
         return new BumiRoleContext($role, $route, $context, $scenario, $role->tools());
+    }
+
+    /** Сохраняет уже проверенный tenant-контекст страницы для следующего /bumi/ask. */
+    public function remember(BumiRoleContext $context, ?Request $request = null): void
+    {
+        $request ??= request();
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        $employee = $request->user()?->employee;
+        $request->session()->put('bumi.role_context', [
+            'company_id' => $employee instanceof Employee ? (int) $employee->company_id : 0,
+            'context' => $context->toArray(),
+        ]);
     }
 
     protected function roleForRoute(string $route): BumiRole
@@ -41,6 +72,7 @@ class BumiRoleService
             str_starts_with($route, 'bi.'),
             str_starts_with($route, 'analytics.'),
             str_starts_with($route, 'dashboard.') => BumiRole::Analyst,
+            str_starts_with($route, 'crm.') => BumiRole::Crm,
             default => BumiRole::Assistant,
         };
     }
@@ -48,7 +80,8 @@ class BumiRoleService
     /** @return array{string, string} контекст страницы и сценарий владельца курса */
     protected function pageContext(Request $request, string $route, BumiRole $role): array
     {
-        if ($role !== BumiRole::Tutor && $role !== BumiRole::Clerk && $role !== BumiRole::Accountant && $role !== BumiRole::Analyst) {
+        if ($role !== BumiRole::Tutor && $role !== BumiRole::Clerk && $role !== BumiRole::Accountant
+            && $role !== BumiRole::Analyst && $role !== BumiRole::Crm) {
             return ['', ''];
         }
 
@@ -104,6 +137,24 @@ class BumiRoleService
                     $parts[] = __('Счёт: :number', ['number' => (string) data_get($invoice, 'number', '')]);
                     $parts[] = __('Сумма: :amount', ['amount' => (string) data_get($invoice, 'total', '')]);
                 }
+            }
+
+            if ($route === 'crm.clients.show') {
+                $client = $request->route('client');
+                if ($client instanceof CrmClient && (int) $client->company_id === (int) $employee->company_id) {
+                    $parts[] = __('Клиент CRM: :name', ['name' => (string) $client->name]);
+                    if (isset($client->status?->value)) {
+                        $parts[] = __('Статус: :status', ['status' => (string) $client->status->value]);
+                    }
+                }
+            }
+
+            if ($route === 'crm.deals.index') {
+                $parts[] = __('Воронка CRM: сделки, стадии и показатели.');
+            }
+
+            if ($route === 'crm.pipeline.index') {
+                $parts[] = __('Настройки воронки CRM: стадии, переходы, SLA и поля.');
             }
 
             if ($route === 'bi.dashboards.show') {

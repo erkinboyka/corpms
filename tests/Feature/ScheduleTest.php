@@ -27,18 +27,23 @@ final class ScheduleTest extends TestCase
         return $out;
     }
 
-    public function test_schedule_contains_exactly_ten_named_jobs(): void
+    public function test_schedule_contains_exactly_fifteen_named_jobs(): void
     {
         $events = $this->events();
 
         self::assertSame([
             'attendance.detect-missing-checkout',
+            'support.sla-mark-breached',
             'tasks.mark-overdue',
             'db.backup',
             'files.backup',
             'ops.health',
             'biometrics.prune-raw-payloads',
             'lms.prune',
+            'audit.archive',
+            'audit.archive.verify',
+            'audit.archive.prune',
+            'notifications.digest',
             'ops.worker-selfcheck',
             'ops.queue-watchdog',
             'ops.queue-health',
@@ -51,12 +56,17 @@ final class ScheduleTest extends TestCase
 
         self::assertSame([
             'attendance.detect-missing-checkout' => '30 8 * * *',
+            'support.sla-mark-breached' => '0 * * * *',
             'tasks.mark-overdue' => '0 * * * *',
             'db.backup' => '30 3 * * *',
             'files.backup' => '40 3 * * *',
             'ops.health' => '*/15 * * * *',
             'biometrics.prune-raw-payloads' => '10 4 * * *',
             'lms.prune' => '20 4 * * *',
+            'audit.archive' => '30 4 * * *',
+            'audit.archive.verify' => '35 4 * * *',
+            'audit.archive.prune' => '40 4 * * 0',
+            'notifications.digest' => '0 * * * *',
             'ops.worker-selfcheck' => '*/5 * * * *',
             'ops.queue-watchdog' => '*/10 * * * *',
             'ops.queue-health' => '*/15 * * * *',
@@ -74,6 +84,10 @@ final class ScheduleTest extends TestCase
             'files.backup',
             'ops.health',
             'biometrics.prune-raw-payloads',
+            'audit.archive',
+            'audit.archive.verify',
+            'audit.archive.prune',
+            'notifications.digest',
             'ops.worker-selfcheck',
             'ops.queue-watchdog',
             'ops.queue-health',

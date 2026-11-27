@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Support\BumiVoiceOrigin;
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -13,6 +15,23 @@ return [
         // Консервативный SW: только versioned/static assets публичной витрины.
         // По умолчанию выключен; включение — CORPMS_SERVICE_WORKER_ENABLED=true.
         'enabled' => env('CORPMS_SERVICE_WORKER_ENABLED', false),
+    ],
+
+    // P2-1: PWA и мобильная отметка. По умолчанию выключено: включается точечно
+    // только после настройки доверенных устройств/геозоны в конкретном tenant.
+    'pwa' => [
+        'enabled' => env('CORPMS_PWA_ENABLED', false),
+    ],
+
+    'mobile' => [
+        'check_in_enabled' => env('CORPMS_MOBILE_CHECKIN_ENABLED', false),
+        'max_offline_age_hours' => max(1, (int) env('CORPMS_MOBILE_MAX_OFFLINE_HOURS', 24)),
+        'geofence' => [
+            'enabled' => env('CORPMS_MOBILE_GEOFENCE_ENABLED', false),
+            'lat' => env('CORPMS_MOBILE_GEOFENCE_LAT'),
+            'lng' => env('CORPMS_MOBILE_GEOFENCE_LNG'),
+            'radius_meters' => max(10, (int) env('CORPMS_MOBILE_GEOFENCE_RADIUS_M', 200)),
+        ],
     ],
 
     'biometric' => [
@@ -27,6 +46,14 @@ return [
     'tasks' => [
         // п.15: предел вложенности подзадач
         'max_subtask_depth' => env('CORPMS_TASKS_MAX_SUBTASK_DEPTH', 3),
+    ],
+
+    'sales' => [
+        // Решение бизнеса (28.11.2026): таджикский сомони, 2 знака (дирам).
+        'currency' => env('CORPMS_SALES_CURRENCY', 'TJS'),
+        'decimal_places' => 2,
+        // Ставки НДС ТР не утверждены: храним как данные документа, не рассчитываем автоматически.
+        'auto_tax' => false,
     ],
 
     'onboarding' => [
@@ -113,6 +140,12 @@ return [
         // D5 (tool calling): белый список backend-инструментов для LLM;
         // false — инструменты не предлагаются модели и не исполняются
         'tools' => env('AI_TOOLS', true),
+        // P1-1: eval-контур. Цена только для оценки стоимости прогона;
+        // прогон по умолчанию детерминированный (fixture), без сети.
+        'eval' => [
+            'usd_per_1k_tokens' => max(0.0, (float) env('AI_EVAL_USD_PER_1K_TOKENS', 0)),
+            'report_path' => env('AI_EVAL_REPORT_PATH', 'ai-eval/latest.json'),
+        ],
     ],
 
     /*
@@ -147,11 +180,16 @@ return [
             // Небезопасный origin (http://corpms.local) не имеет доступа к
             // getUserMedia. Если тот же сайт поднят на http://localhost, тихий
             // iframe на доверенном origin ловит микрофон и отдаёт аудио родителю.
-            'relay_url' => rtrim((string) env('BUMI_VOICE_RELAY_URL', ''), '/'),
-            'parent_origins' => array_values(array_unique(array_filter(array_map(
-                static fn (mixed $origin): string => rtrim(trim((string) $origin), '/'),
-                preg_split('/[\s,;]+/', (string) env('BUMI_VOICE_PARENT_ORIGINS', ''), -1, PREG_SPLIT_NO_EMPTY) ?: [],
-            )))),
+            // На HTTPS production relay должен быть HTTPS: http-relay от локальной
+            // разработки отбрасывается, чтобы не создавать активный mixed content.
+            'relay_url' => BumiVoiceOrigin::relayUrl(
+                env('BUMI_VOICE_RELAY_URL', ''),
+                env('APP_URL', ''),
+            ),
+            'parent_origins' => BumiVoiceOrigin::parentOrigins(
+                (string) env('BUMI_VOICE_PARENT_ORIGINS', ''),
+                env('APP_URL', ''),
+            ),
         ],
         'tutor' => [
             'enabled' => (bool) env('BUMI_TUTOR_ENABLED', true),

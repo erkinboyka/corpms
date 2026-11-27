@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Crm\Services\CrmPipelineService;
 use App\Domains\Crm\Services\CrmService;
 use App\Http\Controllers\Controller;
 use App\Models\CrmClient;
@@ -12,7 +13,6 @@ use App\Models\CrmContact;
 use App\Models\Employee;
 use App\Shared\Enums\CrmClientKind;
 use App\Shared\Enums\CrmClientStatus;
-use App\Shared\Enums\CrmDealStage;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +31,7 @@ class CrmClientController extends Controller
 {
     public function __construct(
         protected CrmService $crm,
+        protected CrmPipelineService $pipeline,
         protected PermissionService $permissions,
         protected AuditService $audit,
     ) {}
@@ -87,7 +88,7 @@ class CrmClientController extends Controller
         $client->load([
             'owner',
             'contacts',
-            'deals' => static fn ($query) => $query->with('owner')->orderByDesc('id'),
+            'deals' => static fn ($query) => $query->with(['owner', 'pipelineStage'])->orderByDesc('id'),
             'activities' => static fn ($query) => $query->with(['deal', 'owner'])->orderByDesc('id')->limit(20),
         ]);
 
@@ -98,7 +99,7 @@ class CrmClientController extends Controller
             'canDeals' => $this->permissions->check($request->user(), 'crm.deals.manage'),
             'employees' => $this->employees((int) $me->company_id),
             'kinds' => CrmClientKind::cases(),
-            'stages' => CrmDealStage::cases(),
+            'stages' => $this->pipeline->stages((int) $me->company_id),
         ]);
     }
 

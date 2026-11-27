@@ -10,6 +10,7 @@ use App\Models\BiChatMessage;
 use App\Models\BiDashboard;
 use App\Models\Employee;
 use App\Models\User;
+use App\Support\AuditArgumentRedactor;
 use App\Support\TenantGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -36,7 +37,7 @@ class BiAnalystChat
     ) {}
 
     /**
-     * @return array{ok: bool, id: ?int, text: string, effects: list<array<string, mixed>>, undoable: bool, error: ?string}
+     * @return array{ok: bool, id: ?int, text: string, effects: list<array<string, mixed>>, undoable: bool, needs_confirmation: bool, confirm_url: ?string, error: ?string}
      */
     public function reply(User $user, BiDashboard $dashboard, string $question): array
     {
@@ -77,6 +78,7 @@ class BiAnalystChat
 
         $context = new BiToolContext($dashboard);
         $effects = [];
+        $proposals = [];
         $text = null;
         $error = null;
 
@@ -107,14 +109,35 @@ class BiAnalystChat
                     $decoded = json_decode((string) ($call['function']['arguments'] ?? '{}'), true);
                     $arguments = is_array($decoded) ? $decoded : [];
                     $result = $this->tools->execute($asker, $name, $arguments, $context);
+                    $pending = is_array($result['result'] ?? null)
+                        && ($result['result']['needs_confirmation'] ?? false) === true;
 
                     $effects[] = [
                         'tool' => $name,
                         'ok' => $result['ok'],
                         ...($result['ok']
                             ? ['result' => $result['result']]
-                            : ['error' => $result['error']]),
+                            : [
+                                'error' => $result['error'],
+                                ...($pending ? [
+                                    'needs_confirmation' => true,
+                                    'summary' => (string) ($result['result']['summary'] ?? ''),
+                                ] : []),
+                            ]),
                     ];
+
+                    if ($pending) {
+                        // Аргументы остаются только в payload сообщения: в LLM
+                        // они не уходят до явного подтверждения пользователем.
+                        $proposals[] = [
+                            'tool' => $name,
+                            'fingerprint' => (string) ($result['result']['fingerprint'] ?? ''),
+                            'summary' => (string) ($result['result']['summary'] ?? ''),
+                            'args' => is_array($result['result']['args'] ?? null) ? $result['result']['args'] : [],
+                        ];
+
+                        continue;
+                    }
 
                     $messages[] = [
                         'role' => 'tool',
@@ -123,8 +146,12 @@ class BiAnalystChat
                     ];
                 }
 
-                $second = $this->ai->chatWithTools($messages, []);
-                $text = $second['error'] === null ? $second['content'] : null;
+                if ($proposals !== []) {
+                    $text = __('Bumi подготовила изменения дашборда. Подтвердите их, чтобы применить.');
+                } else {
+                    $second = $this->ai->chatWithTools($messages, []);
+                    $text = $second['error'] === null ? $second['content'] : null;
+                }
             }
         } catch (Throwable $e) {
             report($e);
@@ -147,16 +174,22 @@ class BiAnalystChat
                     : 'Не удалось подобрать изменение по вашему запросу. Уточните, какой виджет и какую метрику нужно показать.');
         }
 
+        $payload = [
+            'effects' => $effects,
+            'undo' => $context->undo,
+        ];
+        if ($proposals !== []) {
+            $payload['proposals'] = $proposals;
+            $payload['needs_confirmation'] = true;
+        }
+
         /** @var BiChatMessage $reply */
         $reply = $dashboard->chatMessages()->create([
             'company_id' => (int) $dashboard->company_id,
             'user_id' => $user->id,
             'role' => 'assistant',
             'content' => mb_substr(trim($text), 0, 4000),
-            'payload' => [
-                'effects' => $effects,
-                'undo' => $context->undo,
-            ],
+            'payload' => $payload,
         ]);
 
         $this->audit->log($user, 'bi.chat.asked', 'bi_dashboard', $dashboard->id, null, [
@@ -170,8 +203,137 @@ class BiAnalystChat
             'text' => (string) $reply->content,
             'effects' => $effects,
             'undoable' => $context->undo !== [],
+            'needs_confirmation' => $proposals !== [],
+            'confirm_url' => $proposals !== []
+                ? route('bi.chat.approve', ['dashboard' => $dashboard, 'message' => $reply])
+                : null,
             'error' => $error,
         ];
+    }
+
+    /**
+     * P0-3: явное подтверждение подготовленных изменений.
+     *
+     * Аргументы берутся из сохранённого payload сообщения, а не из запроса:
+     * клиент передаёт только message id. Повторный вызов идемпотентен и не
+     * исполняет действия второй раз.
+     *
+     * @return array<string, mixed>
+     */
+    public function confirm(User $user, BiDashboard $dashboard, BiChatMessage $message): array
+    {
+        $asker = $user->employee;
+        \assert($asker instanceof Employee);
+
+        TenantGuard::ensure($dashboard, $asker);
+        Gate::authorize('update', $dashboard);
+
+        if ((int) $message->dashboard_id !== (int) $dashboard->id || $message->role !== 'assistant') {
+            abort(404, __('Сообщение не относится к дашборду'));
+        }
+
+        // Блокировка сообщения исключает двойное применение одного и того же
+        // подтверждения при параллельных запросах.
+        return DB::transaction(function () use ($user, $asker, $dashboard, $message): array {
+            /** @var BiChatMessage $locked */
+            $locked = BiChatMessage::query()
+                ->whereKey($message->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $payload = is_array($locked->payload) ? $locked->payload : [];
+
+            if ((int) ($locked->user_id ?? 0) !== (int) $user->id) {
+                abort(403, __('Подтвердить изменения может только автор запроса'));
+            }
+
+            // Повторный вызов идемпотентен: после применения proposals удалены,
+            // поэтому проверка confirmed_at должна идти раньше проверки флага.
+            if (($payload['confirmed_at'] ?? null) !== null) {
+                return [
+                    'ok' => true,
+                    'id' => (int) $locked->id,
+                    'text' => (string) $locked->content,
+                    'effects' => is_array($payload['effects'] ?? null) ? $payload['effects'] : [],
+                    'undoable' => ($payload['undo'] ?? []) !== [],
+                    'already_confirmed' => true,
+                    'error' => null,
+                ];
+            }
+
+            $proposals = is_array($payload['proposals'] ?? null) ? $payload['proposals'] : [];
+            if (($payload['needs_confirmation'] ?? false) !== true || $proposals === []) {
+                abort(422, __('У сообщения нет ожидающих подтверждений'));
+            }
+
+            $context = new BiToolContext($dashboard);
+            foreach ($proposals as $proposal) {
+                if (is_array($proposal)) {
+                    $context->approve((string) ($proposal['fingerprint'] ?? ''));
+                }
+            }
+
+            $effects = [];
+            foreach ($proposals as $proposal) {
+                if (! is_array($proposal)) {
+                    continue;
+                }
+
+                $tool = (string) ($proposal['tool'] ?? '');
+                $args = is_array($proposal['args'] ?? null) ? $proposal['args'] : [];
+                $result = $this->tools->execute($asker, $tool, $args, $context);
+                $effects[] = [
+                    'tool' => $tool,
+                    'ok' => $result['ok'],
+                    ...($result['ok']
+                        ? ['result' => $result['result']]
+                        : ['error' => $result['error']]),
+                ];
+            }
+
+            $payload['effects'] = $effects;
+            $payload['undo'] = $context->undo;
+            $payload['confirmed_at'] = now()->toIso8601String();
+            $payload['confirmed_by'] = (int) $user->id;
+            unset($payload['needs_confirmation'], $payload['proposals']);
+
+            $summaries = [];
+            foreach ($effects as $effect) {
+                if (($effect['ok'] ?? false) === true && is_array($effect['result'] ?? null)) {
+                    $summaries[] = (string) ($effect['result']['text'] ?? '');
+                }
+            }
+            $text = $summaries !== [] ? implode(' ', array_filter($summaries)) : __('Подтверждённые изменения применены.');
+
+            $locked->forceFill([
+                'content' => mb_substr($text, 0, 4000),
+                'payload' => $payload,
+            ])->save();
+
+            $redactor = app(AuditArgumentRedactor::class);
+            $this->audit->log($user, 'bi.chat.approved', 'bi_dashboard', $dashboard->id, null, [
+                'message_id' => (int) $locked->id,
+                'actions' => array_map(static function (mixed $proposal) use ($redactor): array {
+                    $item = is_array($proposal) ? $proposal : [];
+
+                    return [
+                        'tool' => (string) ($item['tool'] ?? ''),
+                        'fingerprint' => (string) ($item['fingerprint'] ?? ''),
+                        'args' => $redactor->redact(is_array($item['args'] ?? null) ? $item['args'] : []),
+                    ];
+                }, $proposals),
+            ]);
+
+            return [
+                'ok' => true,
+                'id' => (int) $locked->id,
+                'text' => $text,
+                'effects' => $effects,
+                'undoable' => $context->undo !== [],
+                'already_confirmed' => false,
+                'error' => null,
+            ];
+        });
     }
 
     /**

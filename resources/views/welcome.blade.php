@@ -3,8 +3,27 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="{{ __('Познакомьтесь с BM Systems. Пройдите рабочий день от отметки о приходе до отчёта руководителя в интерактивной демонстрации') }}">
-    <title>{{ __('BM Systems — рабочее пространство компании') }}</title>
+    <meta name="robots" content="index,follow">
+    <meta name="theme-color" content="#0d6efd">
+    <meta name="description" content="{{ __('Познакомьтесь с :brand. Пройдите рабочий день от отметки о приходе до отчёта руководителя в интерактивной демонстрации', ['brand' => config('brand.name')]) }}">
+    <title>{{ __(':brand — рабочее пространство компании', ['brand' => config('brand.name')]) }}</title>
+    <link rel="canonical" href="{{ config('brand.domain') }}/">
+    <link rel="sitemap" type="application/xml" href="{{ route('sitemap') }}">
+    <link rel="manifest" href="{{ route('pwa.manifest') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ config('brand.name') }}">
+    <meta property="og:title" content="{{ config('brand.name') }} — {{ config('brand.slogan') }}">
+    <meta property="og:description" content="{{ __('Познакомьтесь с :brand. Пройдите рабочий день от отметки о приходе до отчёта руководителя.', ['brand' => config('brand.name')]) }}">
+    <meta property="og:url" content="{{ config('brand.domain') }}/">
+    <script type="application/ld+json">
+        {!! json_encode([
+            '@context' => 'https://schema.org',
+            '@type' => 'Organization',
+            'name' => config('brand.name'),
+            'url' => config('brand.domain'),
+            'slogan' => config('brand.slogan'),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}
+    </script>
     <link rel="icon" href="/assets/bm-mark.svg" type="image/svg+xml">
     <link rel="preload" href="/assets/vendor/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <script>
@@ -37,9 +56,9 @@
     $landingI18n = [
         'captionCore' => __('Ядро в сборе'),
         'captionLinks' => __('Связи модулей'),
-        'guideLabel' => __('Бими объясняет проект'),
+        'guideLabel' => __('Bumi объясняет проект'),
         'chapters' => [
-            ['hello', 'wink', __('Я Бими. Покажу, как связаны люди, задачи и документы.')],
+            ['hello', 'wink', __('Я Bumi. Покажу, как связаны люди, задачи и документы.')],
             ['overview', 'curious', __('Я вижу связи между модулями. Выберите кольцо, чтобы открыть его в демо.')],
             ['arrival', 'happy', __('Начнём со смены. Я покажу, кто в офисе и кто работает удалённо.')],
             ['tasks', 'thinking', __('Возьмите задачу. Я замечу смену статуса и учту её в сводке.')],
@@ -277,7 +296,7 @@
         <div class="wrap"><h2 id="close-title">{{ __('Ваше рабочее') }}<br><em>{{ __('пространство') }}</em></h2><a class="button primary" href="{{ $entry }}">{{ auth()->check() ? __('Открыть рабочий стол') : __('Войти в BM Systems') }} <i class="ti ti-arrow-up-right"></i></a></div>
     </section>
 </main>
-<footer class="wrap footer"><a class="brand" href="{{ route('welcome') }}">@include('partials.workspace-mark')<b>BM Systems</b></a><a href="#top">{{ __('Наверх') }} <i class="ti ti-arrow-up"></i></a></footer>
+<footer class="wrap footer"><a class="brand" href="{{ route('welcome') }}">@include('partials.workspace-mark')<b>{{ config('brand.name') }}</b></a><span class="text-secondary">© {{ config('brand.copyright_year') }} {{ config('brand.legal_owner') }} · {{ config('brand.slogan') }}</span><a href="#top">{{ __('Наверх') }} <i class="ti ti-arrow-up"></i></a></footer>
 @if (config('corpms.service_worker.enabled'))
 <script>
     if ('serviceWorker' in navigator) {

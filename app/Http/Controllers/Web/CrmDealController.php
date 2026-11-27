@@ -5,30 +5,30 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Crm\Services\CrmPipelineService;
 use App\Domains\Crm\Services\CrmService;
 use App\Http\Controllers\Controller;
 use App\Models\CrmClient;
 use App\Models\CrmDeal;
 use App\Models\Employee;
-use App\Shared\Enums\CrmDealStage;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
- * Воронка сделок CRM (Этап E2): канбан по стадиям и метрики.
+ * Воронка сделок CRM: канбан по настраиваемым стадиям и метрики.
  *
- * Перемещение карточки — отдельный POST со стадией; закрытые стадии
- * (won/lost) фиксируют closed_at и вероятность через CrmService.
+ * Перемещение карточки — отдельный POST со стадией; настраиваемая стадия
+ * синхронизирует legacy-стадию, вероятность, closed_at, SLA и скоринг.
  */
 class CrmDealController extends Controller
 {
     public function __construct(
         protected CrmService $crm,
+        protected CrmPipelineService $pipeline,
         protected PermissionService $permissions,
         protected AuditService $audit,
     ) {}
@@ -51,7 +51,8 @@ class CrmDealController extends Controller
 
         return view('crm.deals.index', [
             'board' => $board,
-            'stages' => CrmDealStage::cases(),
+            'stages' => $this->pipeline->stages($companyId),
+            'fields' => $this->pipeline->fields($companyId),
             'search' => $search,
             'ownerFilter' => $ownerId,
             'metrics' => $this->crm->metrics($companyId),
@@ -75,32 +76,21 @@ class CrmDealController extends Controller
         TenantGuard::ensureReference('crm_clients', (int) $validated['client_id'], $me);
         $this->guardOwner($validated['owner_id'] ?? null, $me);
 
-        $stage = CrmDealStage::from($validated['stage'] ?? CrmDealStage::New->value);
-
-        $deal = CrmDeal::query()->create([
-            'company_id' => $me->company_id,
-            'client_id' => (int) $validated['client_id'],
-            'title' => $validated['title'],
-            'amount' => $validated['amount'] ?? 0,
-            'stage' => $stage,
-            'probability' => $validated['probability'] ?? $stage->defaultProbability(),
-            'expected_close_date' => $validated['expected_close_date'] ?? null,
-            'closed_at' => $stage->isClosed() ? now()->toDateString() : null,
-            'owner_id' => $validated['owner_id'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-            'created_by' => $me->user_id,
-        ]);
+        $deal = CrmDeal::query()->create(
+            $this->pipeline->prepareCreate((int) $me->company_id, $me, $validated),
+        );
+        $this->pipeline->reportDuplicates($deal, $this->pipeline->duplicates($deal), $request->user());
 
         $this->audit->log($request->user(), 'crm.deal_created', 'crm_deal', $deal->id, null, [
             'title' => $deal->title,
             'amount' => (string) $deal->amount,
-            'stage' => $stage->value,
+            'stage' => $deal->pipelineStage?->code ?? $deal->stage->value,
         ]);
 
         return redirect()->route('crm.deals.index')->with('status', __('Сделка «').$deal->title.__('» создана'));
     }
 
-    /** Изменение условий сделки (сумма, срок, ответственный). */
+    /** Изменение условий сделки (сумма, срок, ответственный, свои поля). */
     public function update(Request $request, CrmDeal $deal): RedirectResponse
     {
         $me = $request->user()->employee;
@@ -111,9 +101,9 @@ class CrmDealController extends Controller
         TenantGuard::ensureReference('crm_clients', (int) $validated['client_id'], $me);
         $this->guardOwner($validated['owner_id'] ?? null, $me);
 
-        $before = ['title' => $deal->title, 'amount' => (string) $deal->amount];
+        $before = $this->snapshot($deal);
 
-        $deal->fill([
+        $attributes = [
             'client_id' => (int) $validated['client_id'],
             'title' => $validated['title'],
             'amount' => $validated['amount'] ?? 0,
@@ -121,17 +111,23 @@ class CrmDealController extends Controller
             'expected_close_date' => $validated['expected_close_date'] ?? null,
             'owner_id' => $validated['owner_id'] ?? null,
             'notes' => $validated['notes'] ?? null,
-        ])->save();
+        ];
+        if (array_key_exists('fields', $validated)) {
+            $metadata = is_array($deal->metadata) ? $deal->metadata : [];
+            $incoming = is_array($validated['fields']) ? $validated['fields'] : [];
+            $attributes['metadata'] = $this->pipeline->validateFields((int) $me->company_id, [...$metadata, ...$incoming]);
+        }
 
-        $this->audit->log($request->user(), 'crm.deal_updated', 'crm_deal', $deal->id, $before, [
-            'title' => $deal->title,
-            'amount' => (string) $deal->amount,
-        ]);
+        $deal->fill($attributes)->save();
+        $this->pipeline->recalculateScore($deal);
+        $deal->save();
+
+        $this->audit->log($request->user(), 'crm.deal_updated', 'crm_deal', $deal->id, $before, $this->snapshot($deal));
 
         return back()->with('status', __('Сделка «').$deal->title.__('» обновлена'));
     }
 
-    /** Перемещение по воронке (won/lost закрывают сделку). */
+    /** Перемещение по воронке: настраиваемые стадии управляют закрытием и SLA. */
     public function move(Request $request, CrmDeal $deal): RedirectResponse
     {
         $me = $request->user()->employee;
@@ -139,20 +135,28 @@ class CrmDealController extends Controller
         TenantGuard::ensure($deal, $me);
 
         $validated = $request->validate([
-            'stage' => ['required', Rule::enum(CrmDealStage::class)],
+            'stage' => ['required', 'string', 'max:64'],
+            'stage_code' => ['sometimes', 'string', 'max:64'],
         ], [], ['stage' => __('стадия')]);
 
-        $from = $deal->stage;
-        $this->crm->moveDeal($deal, CrmDealStage::from($validated['stage']));
+        $code = (string) ($validated['stage_code'] ?? $validated['stage']);
+        $stage = $this->pipeline->stageForCode((int) $me->company_id, $code);
+        if ($stage === null || ! $stage->is_active) {
+            return back()->withErrors(['stage' => __('Неизвестная или неактивная стадия воронки')]);
+        }
+
+        $from = $deal->pipelineStage?->code ?? $deal->stage->value;
+        $this->crm->moveDealToStage($deal, $stage);
 
         $this->audit->log($request->user(), 'crm.deal_moved', 'crm_deal', $deal->id, [
-            'stage' => $from->value,
+            'stage' => $from,
         ], [
-            'stage' => $deal->stage->value,
+            'stage' => $stage->code,
+            'legacy_stage' => $deal->stage->value,
             'amount' => (string) $deal->amount,
         ]);
 
-        return back()->with('status', __('Сделка «').$deal->title.__('»: стадия «').$this->stageLabel($deal->stage).'»');
+        return back()->with('status', __('Сделка «').$deal->title.__('»: стадия «').$stage->name.'»');
     }
 
     /**
@@ -164,7 +168,10 @@ class CrmDealController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'client_id' => ['required', 'integer'],
             'amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
-            'stage' => ['nullable', Rule::enum(CrmDealStage::class)],
+            'stage' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'stage_code' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'fields' => ['sometimes', 'array', 'max:100'],
+            'fields.*' => ['nullable'],
             'probability' => ['nullable', 'integer', 'min:0', 'max:100'],
             'expected_close_date' => ['nullable', 'date'],
             'owner_id' => ['nullable', 'integer'],
@@ -172,16 +179,16 @@ class CrmDealController extends Controller
         ], [], ['title' => __('название'), 'client_id' => __('клиент'), 'amount' => __('сумма')]);
     }
 
-    private function stageLabel(CrmDealStage $stage): string
+    /** @return array<string, mixed> */
+    private function snapshot(CrmDeal $deal): array
     {
-        return match ($stage) {
-            CrmDealStage::New => __('Новая'),
-            CrmDealStage::Qualification => __('Квалификация'),
-            CrmDealStage::Proposal => __('Предложение'),
-            CrmDealStage::Negotiation => __('Переговоры'),
-            CrmDealStage::Won => __('Выиграна'),
-            CrmDealStage::Lost => __('Проиграна'),
-        };
+        return [
+            'title' => $deal->title,
+            'amount' => (string) $deal->amount,
+            'stage' => $deal->pipelineStage?->code ?? $deal->stage->value,
+            'owner_id' => $deal->owner_id,
+            'metadata' => is_array($deal->metadata) ? $deal->metadata : [],
+        ];
     }
 
     private function guardOwner(mixed $ownerId, Employee $me): void

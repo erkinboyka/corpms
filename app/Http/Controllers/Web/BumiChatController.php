@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Ai\Services\AiPanelService;
+use App\Domains\Ai\Services\BumiPersonaService;
 use App\Domains\Ai\Services\BumiTutorService;
 use App\Domains\Lms\Services\LmsService;
 use App\Http\Controllers\Controller;
@@ -27,6 +28,7 @@ class BumiChatController extends Controller
     public function __construct(
         protected AiPanelService $panel,
         protected BumiTutorService $tutor,
+        protected BumiPersonaService $persona,
         protected LmsService $lms,
         protected PermissionService $permissions,
     ) {}
@@ -84,11 +86,17 @@ class BumiChatController extends Controller
         abort_unless($this->permissions->check($request->user(), 'analytics.ai.use'), 403);
 
         $payload = $this->panel->respond($me, (string) $validated['question']);
+        $reaction = $this->persona->forAnswer($payload);
 
         return $this->json(
             (string) $payload['reply'],
             array_values($payload['blocks']),
-            ['source' => 'panel'],
+            [
+                'speech' => AssistantMarkdown::plain((string) $payload['reply']),
+                'mood' => $reaction->mood->value,
+                'reason' => $reaction->reason,
+                'source' => (bool) ($payload['grounded'] ?? false) ? 'llm' : 'local',
+            ],
             (bool) $payload['ok'],
         );
     }

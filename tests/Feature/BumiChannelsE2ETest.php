@@ -134,8 +134,9 @@ final class BumiChannelsE2ETest extends TestCase
             'company_id' => $this->company->id,
         ]);
 
-        // Повтор провайдера: тот же message_id, без второго лида и второй очереди.
-        $this->call('POST', $url, [], [], [], $headers, $raw)->assertOk();
+        // P0-5: повтор той же подписи/тела отклоняется replay-guard,
+        // поэтому второго лида и второй очереди тем более не будет.
+        $this->call('POST', $url, [], [], [], $headers, $raw)->assertForbidden();
         $this->assertSame(1, BumiChannelMessage::query()->where('channel_id', $channel->id)->where('direction', 'in')->count());
         $this->assertSame(1, BumiChannelContact::query()->where('channel_id', $channel->id)->count());
         $this->assertSame(1, CrmLead::query()->where('company_id', $this->company->id)->count());
@@ -269,15 +270,15 @@ final class BumiChannelsE2ETest extends TestCase
             'client_message_id' => 'b-1',
         ])->assertCreated();
 
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor=visitor-bbbbbbbbbbbbbbbb')
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => 'visitor-bbbbbbbbbbbbbbbb'])
             ->assertOk()
             ->assertJsonCount(1, 'messages')
             ->assertJsonPath('messages.0.text', 'Вопрос второго клиента');
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor=visitor-aaaaaaaaaaaaaaaa')
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => 'visitor-aaaaaaaaaaaaaaaa'])
             ->assertOk()
             ->assertJsonCount(1, 'messages')
             ->assertJsonPath('messages.0.text', 'Вопрос первого клиента');
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor=short')->assertUnprocessable();
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => 'short'])->assertUnprocessable();
 
         $this->postJson($url, [
             'visitor' => 'visitor-aaaaaaaaaaaaaaaa',
@@ -430,7 +431,7 @@ final class BumiChannelsE2ETest extends TestCase
         $this->assertSame('rate_limited', $incoming->fresh()->status);
         $this->assertSame(0, BumiChannelMessage::query()->where('reply_to_id', $incoming->id)->count());
 
-        $this->getJson(route('bumi.channel.messages', $channel).'?visitor=visitor-key-limit-123456')
+        $this->getJson(route('bumi.channel.messages', $channel), ['X-Bumi-Visitor' => 'visitor-key-limit-123456'])
             ->assertOk()
             ->assertJsonPath('messages.0.status', 'rate_limited')
             ->assertJsonPath('messages.0.status_label', 'Лимит ответов')

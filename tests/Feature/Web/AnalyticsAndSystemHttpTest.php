@@ -413,4 +413,28 @@ class AnalyticsAndSystemHttpTest extends TestCase
             ->assertSee('Обзор')
             ->assertSee('Посещаемость сегодня');
     }
+
+    public function test_dashboard_shows_bumi_briefing_built_from_real_overdue_data(): void
+    {
+        Task::create([
+            'company_id' => $this->company->id,
+            'title' => 'Просроченная задача брифинга',
+            'number' => 'T-BRIEF',
+            'author_id' => $this->adminEmployee->id,
+            'status' => 'in_progress',
+            'deadline' => now()->subDay(),
+        ])->assignments()->create([
+            'assignee_type' => 'employee',
+            'employee_id' => $this->adminEmployee->id,
+            'assignment_status' => 'accepted',
+        ]);
+
+        $this->get('/dashboard')
+            ->assertOk()
+            ->assertSee('Bumi · брифинг')
+            ->assertSee('Есть на что посмотреть')
+            ->assertSee('Просроченные задачи')
+            ->assertSee('bm-briefing--busy', false)
+            ->assertSee('href="/tasks/mine"', false);
+    }
 }

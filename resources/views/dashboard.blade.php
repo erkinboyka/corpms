@@ -4,7 +4,7 @@
 @section('body_class', 'bm-home-page')
 
 @push('styles')
-    <link rel="stylesheet" href="/assets/css/dashboard.css?v6">
+    <link rel="stylesheet" href="/assets/css/dashboard.css?v8">
 @endpush
 
 @php
@@ -103,6 +103,8 @@
                 </div>
 
             </section>
+
+            @include('dashboard.bumi-briefing')
 
             @if ($actions !== [])
                 <section class="bm-home__panel bm-home__attention" aria-labelledby="dashboard-attention">

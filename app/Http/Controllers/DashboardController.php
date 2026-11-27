@@ -95,7 +95,8 @@ class DashboardController extends Controller
                 ->selectRaw('date, count(*) as c')
                 ->orderBy('date')
                 ->get()
-                ->keyBy(static fn (AttendanceRecord $r) => (string) $r->getRawOriginal('date'));
+                // cast 'date' => date в SQLite хранит полный datetime — нормализуем ключ к Y-m-d.
+                ->keyBy(static fn (AttendanceRecord $r): string => Carbon::parse($r->getRawOriginal('date'))->toDateString());
 
             for ($i = 6; $i >= 0; $i--) {
                 $day = now()->subDays($i);

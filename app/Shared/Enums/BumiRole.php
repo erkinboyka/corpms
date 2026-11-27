@@ -15,6 +15,7 @@ enum BumiRole: string
     case Clerk = 'clerk';
     case Accountant = 'accountant';
     case Analyst = 'analyst';
+    case Crm = 'crm';
     case Assistant = 'assistant';
 
     public function label(): string
@@ -24,6 +25,7 @@ enum BumiRole: string
             self::Clerk => __('клерк'),
             self::Accountant => __('бухгалтер'),
             self::Analyst => __('аналитик'),
+            self::Crm => __('менеджер по CRM'),
             self::Assistant => __('помощник'),
         };
     }
@@ -35,6 +37,7 @@ enum BumiRole: string
             self::Clerk => 'ti-files',
             self::Accountant => 'ti-calculator',
             self::Analyst => 'ti-chart-bar',
+            self::Crm => 'ti-target',
             self::Assistant => 'ti-sparkles',
         };
     }
@@ -51,6 +54,7 @@ enum BumiRole: string
             self::Clerk => __('Я тут клерк. Найду документ, подскажу по срокам и статусу — без догадок.'),
             self::Accountant => __('Я тут бухгалтер. Проверю суммы, сроки и сверку; если данных не хватает — спрошу.'),
             self::Analyst => __('Я тут аналитик. Покажу тренд, разложу метрику и подскажу, что стоит посмотреть'),
+            self::Crm => __('Я тут по CRM. Покажу воронку, застарелые сделки и историю клиента; черновик подготовлю без отправки.'),
             self::Assistant => __('Я на связи. Дай задачу — разберусь по фактам и подскажу следующий шаг.'),
         };
     }
@@ -83,6 +87,12 @@ enum BumiRole: string
                 ['label' => __('Тренд'), 'icon' => 'ti-trending-up', 'prompt' => __('Опиши тренд по текущим данным')],
                 ['label' => __('Метрики'), 'icon' => 'ti-chart-dots', 'prompt' => __('Какие метрики здесь главные и как они считаются?')],
                 ['label' => __('График'), 'icon' => 'ti-chart-bar', 'prompt' => __('Предложи, какой график лучше показать по этим данным')],
+            ],
+            self::Crm => [
+                ['label' => __('Воронка'), 'icon' => 'ti-filter', 'prompt' => __('Покажи воронку CRM: стадии, суммы и прогноз')],
+                ['label' => __('Застрявшие'), 'icon' => 'ti-alert-triangle', 'prompt' => __('Какие сделки CRM давно без движения?')],
+                ['label' => __('История клиента'), 'icon' => 'ti-history', 'prompt' => __('Покажи историю клиента по этой сделке')],
+                ['label' => __('Черновик'), 'icon' => 'ti-pencil', 'prompt' => __('Подготовь черновик фоллоу-апа клиенту')],
             ],
             self::Assistant => [
                 ['label' => __('Задачи на сегодня'), 'icon' => 'ti-list-check', 'prompt' => __('Собери задачи на сегодня')],

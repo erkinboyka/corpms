@@ -30,6 +30,7 @@ use App\Models\Employee;
 use App\Models\Project;
 use App\Models\Task;
 use App\Shared\Enums\CrmDealStage;
+use App\Support\AuditArgumentRedactor;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
 use Carbon\CarbonImmutable;
@@ -56,11 +57,13 @@ class AiToolRegistry
         protected AnalyticsService $analytics,
         protected AuditService $audit,
         protected CrmService $crm,
+        protected BumiCrmCopilotService $crmCopilot,
         protected FinanceService $finance,
         protected InventoryService $inventory,
         protected ProjectService $projects,
         protected AccountingService $accounting,
         protected BiService $bi,
+        protected AuditArgumentRedactor $redactor,
     ) {}
 
     /* -------------------- публичный API -------------------- */
@@ -131,6 +134,27 @@ class AiToolRegistry
             return $this->deny($asker, 'ai.tool.denied', $name, $args, 'forbidden');
         }
 
+        // P0-3: мутирующие инструменты не меняют БД до явного подтверждения
+        // конкретного действия с конкретными аргументами и дашбордом.
+        if (! empty($definition['approval_required'])) {
+            $fingerprint = $this->fingerprint($asker, $name, $args, $context);
+            if ($context === null || ! $context->isApproved($fingerprint)) {
+                $this->audit->log($asker->user, 'ai.tool.approval_required', 'ai_tool', null, null, [
+                    'tool' => $name,
+                    'fingerprint' => $fingerprint,
+                    'args' => $this->auditArgs($name, $args),
+                ]);
+
+                return ['ok' => false, 'result' => [
+                    'needs_confirmation' => true,
+                    'tool' => $name,
+                    'fingerprint' => $fingerprint,
+                    'summary' => $this->approvalSummary($name, $args),
+                    'args' => $args, // только для серверного подтверждения, не уходит в LLM
+                ], 'error' => 'confirmation_required'];
+            }
+        }
+
         try {
             $result = ($definition['handler'])($asker, $args, $context);
         } catch (AuthorizationException) {
@@ -147,7 +171,7 @@ class AiToolRegistry
 
         $this->audit->log($asker->user, 'ai.tool.called', 'ai_tool', null, null, [
             'tool' => $name,
-            'args' => $args,
+            'args' => $this->auditArgs($name, $args),
             'critical' => $definition['critical'],
         ]);
 
@@ -163,6 +187,7 @@ class AiToolRegistry
      *     description: string,
      *     permission: string,
      *     critical: bool,
+     *     approval_required?: bool,
      *     group?: string,
      *     schema: array{type: string, properties: array<string, array<string, mixed>>, required: array<int, string>},
      *     handler: Closure
@@ -272,6 +297,63 @@ class AiToolRegistry
                 'handler' => fn (Employee $asker, array $args): array => $this->crmClientsSearch($asker, (string) $args['query']),
             ],
 
+            'crm_pipeline_insights' => [
+                'description' => __('Сводка настроенной воронки CRM: стадии, суммы, прогноз по вероятностям и застарелые сделки. Только чтение.'),
+                'permission' => 'crm.view',
+                'critical' => false,
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+                'handler' => fn (Employee $asker, array $args): array => $this->crmCopilot->pipelineInsights($asker),
+            ],
+
+            'crm_stale_deals' => [
+                'description' => __('Открытые сделки CRM без движения дольше 14 дней. Только чтение.'),
+                'permission' => 'crm.view',
+                'critical' => false,
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'limit' => ['type' => 'integer', 'description' => __('Сколько сделок показать: от 1 до 10')],
+                    ],
+                    'required' => [],
+                ],
+                'handler' => fn (Employee $asker, array $args): array => $this->crmCopilot->staleDeals(
+                    $asker,
+                    isset($args['limit']) ? (int) $args['limit'] : 5,
+                ),
+            ],
+
+            'crm_client_history' => [
+                'description' => __('История клиента CRM: сделки, активности и показатели. Только чтение компании вызывающего.'),
+                'permission' => 'crm.view',
+                'critical' => false,
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'client_id' => ['type' => 'integer', 'description' => __('ID клиента из вашей компании')],
+                    ],
+                    'required' => ['client_id'],
+                ],
+                'handler' => fn (Employee $asker, array $args): array => $this->crmCopilot->clientHistory($asker, (int) $args['client_id']),
+            ],
+
+            'crm_follow_up_draft' => [
+                'description' => __('Подготовить только текст черновика фоллоу-апа клиенту CRM. Ничего не отправляется и не сохраняется.'),
+                'permission' => 'crm.manage',
+                'critical' => true,
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'client_id' => ['type' => 'integer', 'description' => __('ID клиента из вашей компании')],
+                    ],
+                    'required' => ['client_id'],
+                ],
+                'handler' => fn (Employee $asker, array $args): array => $this->crmCopilot->followUpDraft($asker, (int) $args['client_id']),
+            ],
+
             'finance_summary' => [
                 'description' => 'Финансовая сводка компании за месяц (по умолчанию текущий): доходы, расходы, прибыль, баланс, неоплаченные счета. Только чтение.',
                 'permission' => 'finance.view',
@@ -344,6 +426,7 @@ class AiToolRegistry
                 'description' => __('Добавить виджет на текущий BI-дашборд. spec — структурированная спецификация запроса (queries/shape/presentation), не SQL.'),
                 'permission' => 'bi.manage@company',
                 'critical' => true,
+                'approval_required' => true,
                 'group' => 'bi',
                 'schema' => [
                     'type' => 'object',
@@ -363,6 +446,7 @@ class AiToolRegistry
                 'description' => __('Изменить название, семейство, вариант отрисовки, спецификацию запроса или фильтры существующего виджета текущего BI-дашборда.'),
                 'permission' => 'bi.manage@company',
                 'critical' => true,
+                'approval_required' => true,
                 'group' => 'bi',
                 'schema' => [
                     'type' => 'object',
@@ -383,6 +467,7 @@ class AiToolRegistry
                 'description' => __('Установить фильтры дашборда или отдельного виджета. Массив объектов {column, op, value}. Передавайте widget_id только чтобы отфильтровать один виджет.'),
                 'permission' => 'bi.manage@company',
                 'critical' => true,
+                'approval_required' => true,
                 'group' => 'bi',
                 'schema' => [
                     'type' => 'object',
@@ -475,11 +560,52 @@ class AiToolRegistry
     {
         $this->audit->log($asker->user, $action, 'ai_tool', null, null, [
             'tool' => $name,
-            'args' => is_array($args) ? $args : ['raw' => (string) $args],
+            'args' => $this->auditArgs($name, $args),
             'error' => $error,
         ]);
 
         return ['ok' => false, 'result' => null, 'error' => $error];
+    }
+
+    /**
+     * Отпечаток точного действия: инструмент + аргументы + дашборд + сотрудник.
+     * Подтверждение действует только на этот набор и не может быть применено
+     * к другому дашборду, компании или изменённым аргументам.
+     */
+    public function fingerprint(Employee $asker, string $name, array $args, ?BiToolContext $context): string
+    {
+        return hash('sha256', json_encode([
+            'employee' => (int) $asker->id,
+            'company' => $asker->company_id !== null ? (int) $asker->company_id : null,
+            'dashboard' => $context !== null ? (int) $context->dashboard->id : null,
+            'tool' => $name,
+            'args' => $args,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
+    }
+
+    /** @param array<string, mixed> $args */
+    protected function approvalSummary(string $name, array $args): string
+    {
+        return match ($name) {
+            'add_widget' => __('Добавить виджет «:title»', ['title' => mb_substr((string) ($args['title'] ?? ''), 0, 80)]),
+            'update_widget' => __('Изменить виджет #:id', ['id' => (int) ($args['widget_id'] ?? 0)]),
+            'set_filter' => isset($args['widget_id'])
+                ? __('Изменить фильтр виджета #:id', ['id' => (int) $args['widget_id']])
+                : __('Изменить фильтры дашборда'),
+            default => __('Выполнить действие :tool', ['tool' => $name]),
+        };
+    }
+
+    /**
+     * Аргументы инструмента в аудит: только поля из его схемы, без PII и секретов.
+     */
+    protected function auditArgs(string $name, mixed $args): array
+    {
+        $definition = $this->definitions()[$name] ?? null;
+        $properties = $definition === null ? [] : ($definition['schema']['properties'] ?? []);
+        $allowed = is_array($properties) ? array_keys($properties) : [];
+
+        return $this->redactor->redact($args, $allowed);
     }
 
     /* -------------------- обработчики -------------------- */

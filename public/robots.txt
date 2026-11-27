@@ -1,2 +1,13 @@
 User-agent: *
-Disallow:
+Disallow: /login
+Disallow: /dashboard
+Disallow: /attendance
+Disallow: /audit
+Disallow: /settings
+Disallow: /bumi/chat
+Disallow: /sign
+Disallow: /storage/
+Disallow: /sw.js
+Disallow: /api/
+
+Sitemap: /sitemap.xml

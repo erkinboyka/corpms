@@ -289,18 +289,13 @@ class PayrollController extends Controller
     /** Экспорт ведомости CSV (UTF-8 BOM, разделитель «;» — как в табеле). */
     public function export(Request $request, PayrollPeriod $period): StreamedResponse
     {
-        $scope = $this->permissions->can($request->user(), 'payroll.view');
-        \assert($scope !== false, __('маршрут уже проверяет право'));
-
         $me = $request->user()->employee;
         \assert($me !== null);
-        TenantGuard::ensure($period, $me);
 
-        $linesQuery = $period->lines()->with(['employee', 'component']);
-        $linesQuery->whereIn('employee_id', $this->permissions->scopeEmployees(Employee::query(), $request->user(), 'payroll.view')->select('id'));
-        $lines = $linesQuery->get()->sortBy([
-            fn (PayrollLine $a, PayrollLine $b) => [$a->employee?->last_name, $a->employee?->first_name] <=> [$b->employee?->last_name, $b->employee?->first_name],
-        ])->values();
+        // P2-2a: формат и scope экспорта живут в доменном сервисе, общая точка
+        // используется и web-контроллером, и публичным API.
+        $csv = app(\App\Domains\Integrations\Services\PayrollExportService::class)
+            ->csv($period, $request->user(), $me);
 
         $this->audit->log($request->user(), 'payroll.exported', 'payroll_period', $period->id, null, [
             'period_start' => $period->period_start->toDateString(),
@@ -308,33 +303,8 @@ class PayrollController extends Controller
 
         $filename = 'payroll_'.$period->period_start->format('Y-m').'.csv';
 
-        return response()->streamDownload(function () use ($lines) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM для Excel
-
-            fputcsv($out, [__('Таб.№'), __('Сотрудник'), __('Компонент'), __('Тип'), __('Расчёт'), __('Кол-во'), __('Ставка'), __('Сумма'), __('Источник')], ';');
-
-            foreach ($lines as $line) {
-                fputcsv($out, [
-                    $line->employee?->employee_no ?? '',
-                    trim(($line->employee?->last_name ?? '').' '.($line->employee?->first_name ?? '')),
-                    $line->component?->name ?? '',
-                    EnumLabels::label('payroll_component_kind', $line->component?->kind?->value),
-                    EnumLabels::label('payroll_calculation', $line->component?->calculation?->value),
-                    number_format((float) $line->quantity, 2, '.', ''),
-                    number_format((float) $line->rate, 2, '.', ''),
-                    number_format((float) $line->amount, 2, '.', ''),
-                    EnumLabels::label('payroll_line_source', $line->source->value),
-                ], ';');
-            }
-
-            $gross = (float) $lines->filter(fn ($line) => $line->component->kind === PayrollComponentKind::Earning)->sum('amount');
-            $deductions = (float) $lines->filter(fn ($line) => $line->component->kind === PayrollComponentKind::Deduction)->sum('amount');
-            fputcsv($out, ['', __('ИТОГО начислено'), '', '', '', '', '', number_format($gross, 2, '.', ''), ''], ';');
-            fputcsv($out, ['', __('ИТОГО удержано'), '', '', '', '', '', number_format($deductions, 2, '.', ''), ''], ';');
-            fputcsv($out, ['', __('К выплате'), '', '', '', '', '', number_format($gross - $deductions, 2, '.', ''), ''], ';');
-
-            fclose($out);
+        return response()->streamDownload(static function () use ($csv): void {
+            echo $csv;
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 

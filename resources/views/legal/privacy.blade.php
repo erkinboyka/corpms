@@ -1,6 +1,7 @@
 @extends('layouts.tabler')
 @section('title', __('Политика конфиденциальности'))
-@section('meta_description', __('Как BM Systems собирает, использует и защищает персональные данные сотрудников и клиентов'))
+@section('meta_robots', 'index,follow')
+@section('meta_description', __('Как :brand собирает, использует и защищает персональные данные сотрудников и клиентов', ['brand' => config('brand.name')]))
 
 @section('content')
     @include('legal.partials.shell', [

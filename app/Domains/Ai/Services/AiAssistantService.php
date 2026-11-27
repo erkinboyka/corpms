@@ -11,11 +11,14 @@ use App\Models\AiConversation;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Support\AiEndpointGuard;
+use App\Support\LlmOutputValidator;
 use App\Support\PermissionService;
+use App\Support\PromptInjectionScanner;
 use App\Support\SettingsService;
 use App\Support\UntrustedContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -64,6 +67,7 @@ class AiAssistantService
 
         $conversation = AiConversation::create([
             'employee_id' => $asker->id,
+            'company_id' => $asker->company_id,
             'question' => $question,
             'answer' => $answer,
             'query_used' => $queryUsed,
@@ -90,6 +94,7 @@ class AiAssistantService
     public function historyFor(Employee $asker, int $limit = 20, ?int $excludeId = null): Collection
     {
         return AiConversation::query()
+            ->where('company_id', $asker->company_id)
             ->where('employee_id', $asker->id)
             ->when($excludeId !== null, fn ($query) => $query->where('id', '!=', $excludeId))
             ->orderByDesc('id')
@@ -158,6 +163,28 @@ class AiAssistantService
         return "\nРелевантные фрагменты документов компании (используй, только если они относятся к вопросу):\n"
             .implode("\n", $lines)
             ."\nЕсли ответ опирается на фрагмент, добавьте сразу после утверждения маркер [doc:N], где N — номер фрагмента из списка.";
+    }
+
+    /**
+     * OWASP LLM01: доверенное предупреждение модели о подозрительных входных
+     * данных. Разметка <untrusted_data> сама по себе границей безопасности
+     * не является — добавляем отдельное правило, которое модель не может
+     * отменить текстом внутри недоверенного блока.
+     *
+     * @param  array<int, array{document_id: int, content: string}>  $rag
+     * @param  array<int, array{role: string, content: string}>  $history
+     */
+    protected function injectionWarning(string $question, array $rag, array $history): string
+    {
+        $texts = [$question];
+        foreach ($rag as $item) {
+            $texts[] = (string) ($item['content'] ?? '');
+        }
+        foreach ($history as $message) {
+            $texts[] = (string) ($message['content'] ?? '');
+        }
+
+        return app(PromptInjectionScanner::class)->warningFor($texts);
     }
 
     /**
@@ -266,6 +293,7 @@ class AiAssistantService
             .'Отвечай только на основе приведённых фактов; если фактов не хватает — скажи об этом. '
             .'Учитывай предыдущие реплики диалога: уточнения и местоимения относи к уже заданным вопросам.'
             .UntrustedContext::RULE
+            .$this->injectionWarning($question, $rag, $history)
             .$this->ragSystemMessage($rag)
             .$this->memoryContext($asker);
 
@@ -286,7 +314,14 @@ class AiAssistantService
             return false;
         }
 
-        $answerText = trim($content);
+        $validated = app(LlmOutputValidator::class)->validate($content);
+        if ($validated['flagged']) {
+            Log::warning('AI output flagged by validator', ['reasons' => $validated['reasons']]);
+        }
+        $answerText = $validated['text'];
+        if ($answerText === '') {
+            return false;
+        }
 
         $ragSources = [];
         $answerText = AiGrounding::applyRagCitations($rag, $answerText, $ragSources);
@@ -367,10 +402,14 @@ class AiAssistantService
                 array_push($sourceItems, ...BumiSources::toolItems($name, $result['result']));
             }
 
+            // OWASP LLM01: результат инструмента — тоже недоверенные данные.
             $messages[] = [
                 'role' => 'tool',
                 'tool_call_id' => (string) data_get($call, 'id', ''),
-                'content' => json_encode($result, JSON_UNESCAPED_UNICODE),
+                'content' => UntrustedContext::wrap(
+                    'tool:'.$name,
+                    (string) json_encode($result, JSON_UNESCAPED_UNICODE),
+                ),
             ];
         }
 
@@ -435,6 +474,13 @@ class AiAssistantService
     {
         $employee = Employee::find($conversation->employee_id);
         if ($employee === null) {
+            return false;
+        }
+
+        // фоновый вызов не должен оживить диалог другой компании, даже если
+        // в очередь попал чужой id (tenant-контекст проверяется повторно).
+        if ($conversation->company_id !== null && $employee->company_id !== null
+            && (int) $conversation->company_id !== (int) $employee->company_id) {
             return false;
         }
 

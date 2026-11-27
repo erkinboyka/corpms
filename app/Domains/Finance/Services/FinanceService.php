@@ -216,6 +216,7 @@ class FinanceService
                 'paid_at' => $data['paid_at'] ?? now()->toDateString(),
                 'method' => $data['method'],
                 'reference' => $data['reference'] ?? null,
+                'business_key' => $data['business_key'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $actorUserId,
             ]);

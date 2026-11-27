@@ -333,9 +333,18 @@ class BumiChannelController extends Controller
         abort_unless($channel->enabled && $channel->agent?->enabled, 403, __('Канал Bumi отключён'));
     }
 
+    /**
+     * P0-5: visitor-ключ живёт в заголовке X-Bumi-Visitor, а не в URL.
+     * Query не принимается никогда (fail closed): адреса попадают в
+     * access-логи и историю браузера. Для POST сохраняется совместимость
+     * со старым виджетом, который клал ключ в тело запроса.
+     */
     protected function visitor(Request $request): string
     {
-        $visitor = trim((string) $request->input('visitor', $request->query('visitor', '')));
+        $visitor = trim((string) $request->header('X-Bumi-Visitor', ''));
+        if ($visitor === '' && ! $request->isMethod('GET')) {
+            $visitor = trim((string) $request->input('visitor', ''));
+        }
         abort_unless(preg_match('/^[A-Za-z0-9_-]{16,64}$/', $visitor) === 1, 422, __('Некорректный visitor-ключ'));
 
         return $visitor;

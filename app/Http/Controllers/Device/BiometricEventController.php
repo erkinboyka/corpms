@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Device;
 
 use App\Domains\Attendance\Events\AttendanceRecorded;
 use App\Domains\Attendance\Services\AttendanceService;
+use App\Domains\Biometric\Services\BiometricConsentService;
 use App\Http\Controllers\Controller;
 use App\Models\BiometricDevice;
 use App\Models\BiometricEvent;
@@ -96,7 +97,17 @@ class BiometricEventController extends Controller
                     'processing_status' => BiometricEventStatus::Pending,
                 ]);
 
-                // 3. liveness-проверка (п.73 ТЗ): если включена и не пройдена — событие не принимается
+                // 3. P0-4: после отзыва согласия шаблон не должен применяться.
+                if (! app(BiometricConsentService::class)->allowsEvent($employee)) {
+                    $event->forceFill([
+                        'processing_status' => BiometricEventStatus::Failed,
+                        'failure_reason' => 'consent_missing',
+                    ])->save();
+
+                    return ['status' => 'consent_required', 'event' => $event, 'record' => null, 'employee' => $employee];
+                }
+
+                // 4. liveness-проверка (п.73 ТЗ): если включена и не пройдена — событие не принимается
                 if ($event->liveness_required && $event->liveness_passed === false) {
                     $event->forceFill([
                         'processing_status' => BiometricEventStatus::Failed,
@@ -106,7 +117,7 @@ class BiometricEventController extends Controller
                     return ['status' => 'liveness_failed', 'event' => $event, 'record' => null, 'employee' => $employee];
                 }
 
-                // 4. несовпадение направления устройства
+                // 5. несовпадение направления устройства
                 if ($device->direction !== DeviceDirection::Both
                     && $device->direction->value !== $validated['direction']) {
                     $event->forceFill([
@@ -122,7 +133,7 @@ class BiometricEventController extends Controller
                     ];
                 }
 
-                // 5. применяем к табелю
+                // 6. применяем к табелю
                 $record = $this->attendance->applyEvent($employee, $event);
 
                 $event->forceFill([
@@ -158,6 +169,13 @@ class BiometricEventController extends Controller
             return response()->json([
                 'status' => 'liveness_failed',
                 'message' => 'Событие отклонено: liveness-проверка обязательна (п.73 ТЗ)',
+            ], 422);
+        }
+
+        if ($data['status'] === 'consent_required') {
+            return response()->json([
+                'status' => 'consent_required',
+                'message' => __('Событие отклонено: согласие на биометрию отозвано или устарело.'),
             ], 422);
         }
 

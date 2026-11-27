@@ -1,6 +1,7 @@
 @extends('layouts.tabler')
 @section('title', __('Условия использования'))
-@section('meta_description', __('Правила доступа и работы в корпоративной системе BM Systems'))
+@section('meta_robots', 'index,follow')
+@section('meta_description', __('Правила доступа и работы в корпоративной системе :brand', ['brand' => config('brand.name')]))
 
 @section('content')
     @include('legal.partials.shell', [

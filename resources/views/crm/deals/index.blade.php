@@ -57,6 +57,11 @@
         <div class="crm-metric__value">{{ $metrics['activities_overdue'] }}</div>
         <div class="crm-metric__hint">{{ __('просрочено из') }} {{ $metrics['activities_pending'] }}</div>
     </div>
+    <div class="crm-metric">
+        <div class="crm-metric__label" style="color: var(--crm-danger);"><i class="ti ti-alarm"></i>{{ __('SLA') }}</div>
+        <div class="crm-metric__value">{{ $metrics['sla_breached'] ?? 0 }}</div>
+        <div class="crm-metric__hint">{{ __('нарушено стадий') }}</div>
+    </div>
 </div>
 
 <form method="get" class="crm-toolbar">
@@ -75,10 +80,10 @@
 
 <div class="crm-kanban" data-deal-board>
     @foreach ($stages as $stage)
-        @php $columnDeals = $board[$stage->value] ?? collect(); @endphp
-        <div class="crm-kanban__col" data-deal-stage="{{ $stage->value }}">
+        @php $columnDeals = $board[$stage->code] ?? collect(); @endphp
+        <div class="crm-kanban__col" data-deal-stage="{{ $stage->code }}">
             <div class="crm-kanban__head">
-                <span class="crm-kanban__title"><i class="ti ti-{{ $stageIcons[$stage->value] ?? 'circle' }}"></i>{{ $crm_label('crm_deal_stage', $stage->value) }}</span>
+                <span class="crm-kanban__title"><i class="ti ti-{{ $stageIcons[$stage->code] ?? 'circle' }}"></i>{{ $stage->name }}</span>
                 <span class="crm-kanban__count">{{ $columnDeals->count() }}</span>
             </div>
             <div class="text-secondary small mb-2">{{ number_format((float) $columnDeals->sum('amount'), 0, ',', ' ') }}</div>
@@ -101,7 +106,7 @@
                     </div>
                     <div class="d-flex align-items-center justify-content-between mt-2">
                         <span class="fw-semibold">{{ number_format((float) $deal->amount, 0, ',', ' ') }}</span>
-                        <span class="text-secondary small">{{ $deal->probability }}%</span>
+                        <span class="text-secondary small">{{ $deal->probability }}% · {{ __('скоринг') }} {{ $deal->score }}</span>
                     </div>
                     <div class="k-meta mt-1">
                         <span class="text-secondary small">
@@ -110,13 +115,18 @@
                         <span class="text-secondary small">
                             <i class="ti ti-calendar-event me-1"></i>{{ $deal->expected_close_date?->format('d.m') ?? '—' }}
                         </span>
+                        @if ($deal->sla_due_at)
+                            <span class="text-secondary small {{ $deal->sla_breached_at ? 'text-danger' : '' }}">
+                                <i class="ti ti-alarm me-1"></i>{{ $deal->sla_due_at->format('d.m H:i') }}
+                            </span>
+                        @endif
                     </div>
                     @can('checkBoxPermission', 'crm.deals.manage@company')
                     <form method="post" action="{{ route('crm.deals.move', $deal) }}" class="mt-2">
                         @csrf
                         <select name="stage" class="form-select form-select-sm" aria-label="{{ __('Стадия сделки') }} «{{ $deal->title }}»" onchange="this.form.submit()">
                             @foreach ($stages as $option)
-                                <option value="{{ $option->value }}" @selected($deal->stage === $option)>{{ $crm_label('crm_deal_stage', $option->value) }}</option>
+                                <option value="{{ $option->code }}" @selected(($deal->pipelineStage?->code ?? $deal->stage?->value) === $option->code)>{{ $option->name }}</option>
                             @endforeach
                         </select>
                     </form>
@@ -128,7 +138,7 @@
         </div>
     @endforeach
 </div>
-<div class="text-secondary small mt-2"><i class="ti ti-info-circle me-1"></i>{{ __('Стадия меняется в карточке сделки; «Выиграна»/«Проиграна» закрывают сделку и фиксируют дату') }}</div>
+<div class="text-secondary small mt-2"><i class="ti ti-info-circle me-1"></i>{{ __('Стадии, переходы, поля, скоринг и SLA настраиваются в разделе «Настройка воронки»; закрытые стадии фиксируют дату') }}</div>
 
 @can('checkBoxPermission', 'crm.deals.manage@company')
 <div class="modal modal-blur fade" id="newDeal" tabindex="-1" role="dialog" aria-hidden="true">
@@ -168,7 +178,7 @@
                             <label class="form-label" for="ndeal-stage">{{ __('Стадия') }}</label>
                             <select id="ndeal-stage" name="stage" class="form-select">
                                 @foreach ($stages as $stage)
-                                    <option value="{{ $stage->value }}" @selected(old('stage', 'new') === $stage->value)>{{ $crm_label('crm_deal_stage', $stage->value) }}</option>
+                                    <option value="{{ $stage->code }}" @selected(old('stage', $stages->first()?->code ?? 'new') === $stage->code)>{{ $stage->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -197,6 +207,35 @@
                         </div>
                     </div>
                 </div>
+                @if ($fields->isNotEmpty())
+                <div class="crm-form__section">
+                    <h3>{{ __('Поля воронки') }}</h3>
+                    <div class="crm-form__desc">{{ __('Значения участвуют в скоринге согласно настройкам воронки') }}</div>
+                    <div class="crm-form__row crm-form__row--3">
+                        @foreach ($fields as $field)
+                            @php $fieldValue = old('fields.'.$field->code); @endphp
+                            <div class="crm-form__field">
+                                <label class="form-label" for="ndeal-field-{{ $field->code }}">{{ $field->label }}@if ($field->is_required)<span class="req">*</span>@endif</label>
+                                @if ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Boolean)
+                                    <input type="hidden" name="fields[{{ $field->code }}]" value="0">
+                                    <input type="checkbox" id="ndeal-field-{{ $field->code }}" name="fields[{{ $field->code }}]" value="1" class="form-check-input" @checked(filter_var($fieldValue, FILTER_VALIDATE_BOOL))>
+                                @elseif ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Select)
+                                    <select id="ndeal-field-{{ $field->code }}" name="fields[{{ $field->code }}]" class="form-select" @if ($field->is_required) required @endif>
+                                        <option value="">{{ __('выберите') }}</option>
+                                        @foreach ($field->options ?? [] as $option)
+                                            <option value="{{ $option }}" @selected($fieldValue === $option)>{{ $option }}</option>
+                                        @endforeach
+                                    </select>
+                                @else
+                                    <input id="ndeal-field-{{ $field->code }}" name="fields[{{ $field->code }}]" class="form-control"
+                                           type="{{ $field->type === \App\Shared\Enums\CrmPipelineFieldType::Number ? 'number' : ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Date ? 'date' : 'text') }}"
+                                           value="{{ $fieldValue }}" @if ($field->is_required) required @endif>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+                @endif
                 <div class="crm-form__section mb-0">
                     <h3>{{ __('Примечание') }}</h3>
                     <div class="crm-form__desc">{{ __('Детали договорённостей — то, что важно помнить через месяц') }}</div>
@@ -214,7 +253,7 @@
 </div>
 
 @foreach ($stages as $stage)
-    @foreach (($board[$stage->value] ?? collect()) as $deal)
+    @foreach (($board[$stage->code] ?? collect()) as $deal)
     <div class="modal modal-blur fade" id="editDeal{{ $deal->id }}" tabindex="-1" role="dialog" aria-hidden="true">
         <div class="modal-dialog" role="document">
             <form class="modal-content" method="post" action="{{ route('crm.deals.update', $deal) }}" data-submit-guard>
@@ -273,6 +312,35 @@
                             </div>
                         </div>
                     </div>
+                    @if ($fields->isNotEmpty())
+                    <div class="crm-form__section">
+                        <h3>{{ __('Поля воронки') }}</h3>
+                        <div class="crm-form__desc">{{ __('Свои поля компании: значения хранятся в сделке и влияют на скоринг') }}</div>
+                        <div class="crm-form__row crm-form__row--3">
+                            @foreach ($fields as $field)
+                                @php $fieldValue = $deal->metadata[$field->code] ?? ''; @endphp
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ed-field-{{ $deal->id }}-{{ $field->code }}">{{ $field->label }}@if ($field->is_required)<span class="req">*</span>@endif</label>
+                                    @if ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Boolean)
+                                        <input type="hidden" name="fields[{{ $field->code }}]" value="0">
+                                        <input type="checkbox" id="ed-field-{{ $deal->id }}-{{ $field->code }}" name="fields[{{ $field->code }}]" value="1" class="form-check-input" @checked(filter_var($fieldValue, FILTER_VALIDATE_BOOL))>
+                                    @elseif ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Select)
+                                        <select id="ed-field-{{ $deal->id }}-{{ $field->code }}" name="fields[{{ $field->code }}]" class="form-select" @if ($field->is_required) required @endif>
+                                            <option value="">{{ __('выберите') }}</option>
+                                            @foreach ($field->options ?? [] as $option)
+                                                <option value="{{ $option }}" @selected($fieldValue === $option)>{{ $option }}</option>
+                                            @endforeach
+                                        </select>
+                                    @else
+                                        <input id="ed-field-{{ $deal->id }}-{{ $field->code }}" name="fields[{{ $field->code }}]" class="form-control"
+                                               type="{{ $field->type === \App\Shared\Enums\CrmPipelineFieldType::Number ? 'number' : ($field->type === \App\Shared\Enums\CrmPipelineFieldType::Date ? 'date' : 'text') }}"
+                                               value="{{ $fieldValue }}" @if ($field->is_required) required @endif>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    @endif
                     <div class="crm-form__section mb-0">
                         <h3>{{ __('Примечание') }}</h3>
                         <div class="crm-form__desc">{{ __('Детали договорённостей и изменения по сделке') }}</div>

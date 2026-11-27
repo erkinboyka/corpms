@@ -30,7 +30,7 @@ Route::post('/api/telegram/webhook', [TelegramWebhookController::class, 'handle'
 /**
  * Внешние каналы Bumi. Публичный токен канала в пути — не секрет сам по себе:
  * провайдеры дополнительно подтверждают запрос подписью/секретом, а чат сайта
- * ограничен visitor-ключом и rate limit.
+ * ограничен visitor-ключом в заголовке X-Bumi-Visitor и rate limit.
  */
 Route::prefix('api/bumi/channels/{channel:public_token}')->middleware('throttle:120,1')->group(function () {
     Route::get('/messages', [BumiChannelController::class, 'websiteMessages'])->name('bumi.channel.messages');

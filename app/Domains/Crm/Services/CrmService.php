@@ -8,6 +8,8 @@ use App\Models\CrmActivity;
 use App\Models\CrmClient;
 use App\Models\CrmDeal;
 use App\Models\CrmLead;
+use App\Models\CrmPipelineStage;
+use App\Models\Employee;
 use App\Shared\Enums\CrmClientKind;
 use App\Shared\Enums\CrmClientStatus;
 use App\Shared\Enums\CrmDealStage;
@@ -26,6 +28,8 @@ use LogicException;
  */
 class CrmService
 {
+    public function __construct(protected CrmPipelineService $pipeline) {}
+
     /**
      * Сделки компании, сгруппированные по стадиям воронки.
      *
@@ -35,7 +39,7 @@ class CrmService
     {
         $deals = CrmDeal::query()
             ->where('company_id', $companyId)
-            ->with(['client', 'owner'])
+            ->with(['client', 'owner', 'pipelineStage'])
             ->when($ownerId !== null, static fn ($query) => $query->where('owner_id', $ownerId))
             ->when($search !== null && $search !== '', static function ($query) use ($search): void {
                 $query->where(static function ($sub) use ($search): void {
@@ -50,9 +54,18 @@ class CrmService
 
         $board = [];
 
-        foreach (CrmDealStage::cases() as $stage) {
-            $board[$stage->value] = $deals
-                ->filter(static fn (CrmDeal $deal): bool => $deal->stage === $stage)
+        foreach ($this->pipeline->stages($companyId) as $stage) {
+            $board[$stage->code] = $deals
+                ->filter(static function (CrmDeal $deal) use ($stage): bool {
+                    if ($deal->pipeline_stage_id !== null) {
+                        return (int) $deal->pipeline_stage_id === (int) $stage->id;
+                    }
+
+                    // Сделки до миграции не имеют pipeline_stage_id: показываем их
+                    // только в одноимённой legacy-колонке, без дублирования.
+                    return $stage->code === $stage->legacy_stage->value
+                        && $deal->stage === $stage->legacy_stage;
+                })
                 ->values();
         }
 
@@ -86,6 +99,11 @@ class CrmService
                 ->whereNotNull('due_at')
                 ->where('due_at', '<', now())
                 ->count(),
+            'sla_breached' => CrmDeal::query()
+                ->where('company_id', $companyId)
+                ->whereNotNull('sla_breached_at')
+                ->open()
+                ->count(),
         ];
     }
 
@@ -118,18 +136,24 @@ class CrmService
                 ]);
             }
 
-            $deal = CrmDeal::query()->create([
-                'company_id' => $lead->company_id,
+            $me = Employee::query()
+                ->where('company_id', $lead->company_id)
+                ->whereKey($actorEmployeeId)
+                ->firstOrFail();
+
+            $attributes = $this->pipeline->prepareCreate((int) $lead->company_id, $me, [
                 'client_id' => $client->id,
-                'lead_id' => $lead->id,
                 'title' => $lead->title,
                 'amount' => $lead->estimated_amount,
-                'stage' => CrmDealStage::New,
-                'probability' => CrmDealStage::New->defaultProbability(),
-                'expected_close_date' => now()->addMonth()->toDateString(),
                 'owner_id' => $lead->owner_id ?? $actorEmployeeId,
+                'expected_close_date' => now()->addMonth()->toDateString(),
                 'created_by' => $lead->created_by,
             ]);
+            $deal = CrmDeal::query()->create([
+                ...$attributes,
+                'lead_id' => $lead->id,
+            ]);
+            $this->pipeline->reportDuplicates($deal, $this->pipeline->duplicates($deal), null);
 
             $lead->status = CrmLeadStatus::Converted;
             $lead->client_id = $client->id;
@@ -140,10 +164,25 @@ class CrmService
     }
 
     /**
-     * Перемещение сделки по воронке: закрытые стадии фиксируют дату и вероятность.
+     * Системное перемещение по legacy-стадии (например, автоматический win
+     * после оплаты). Ограничения переходов настраивает только пользовательский
+     * вызов moveDealToStage().
      */
     public function moveDeal(CrmDeal $deal, CrmDealStage $stage): CrmDeal
     {
+        $pipelineStage = $this->pipeline->stageForCode((int) $deal->company_id, $stage->value);
+        if ($pipelineStage !== null) {
+            if ($deal->pipeline_stage_id !== null && (int) $deal->pipeline_stage_id === (int) $pipelineStage->id) {
+                return $deal;
+            }
+
+            $this->pipeline->applyToDeal($deal, $pipelineStage);
+            $deal->save();
+            $deal->unsetRelation('pipelineStage');
+
+            return $deal;
+        }
+
         if ($deal->stage === $stage) {
             return $deal;
         }
@@ -151,13 +190,27 @@ class CrmService
         $deal->stage = $stage;
         $deal->closed_at = $stage->isClosed() ? now()->toDateString() : null;
 
-        // Ручную вероятность сохраняем, кроме перехода в закрытую стадию
-        // и «сброса» закрытой сделки обратно в работу.
         if ($stage->isClosed() || $deal->probability === 0 || $deal->probability === 100) {
             $deal->probability = $stage->defaultProbability();
         }
 
         $deal->save();
+
+        return $deal;
+    }
+
+    /** Пользовательское перемещение: проверяет настроенные переходы. */
+    public function moveDealToStage(CrmDeal $deal, CrmPipelineStage $stage): CrmDeal
+    {
+        if ($deal->pipeline_stage_id !== null && (int) $deal->pipeline_stage_id === (int) $stage->id) {
+            return $deal;
+        }
+
+        $this->pipeline->assertTransition($deal, $stage);
+        $this->pipeline->applyToDeal($deal, $stage);
+        $deal->save();
+        $deal->unsetRelation('pipelineStage');
+        $this->pipeline->notifyStageChange($deal, $stage);
 
         return $deal;
     }

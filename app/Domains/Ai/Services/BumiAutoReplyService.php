@@ -6,6 +6,8 @@ namespace App\Domains\Ai\Services;
 
 use App\Domains\DashboardGen\Services\AiClient;
 use App\Models\BumiAgent;
+use App\Support\LlmOutputValidator;
+use App\Support\PromptInjectionScanner;
 use App\Support\UntrustedContext;
 use Illuminate\Support\Str;
 use Throwable;
@@ -52,7 +54,7 @@ class BumiAutoReplyService
         }
 
         $context = $this->knowledge->context($agent, $question, 5);
-        $system = $this->systemPrompt($agent, $context);
+        $system = $this->systemPrompt($agent, $question, $context);
         $userPrompt = $this->userPrompt($question, $history);
 
         try {
@@ -62,7 +64,7 @@ class BumiAutoReplyService
         }
 
         if (is_string($result['content'] ?? null) && trim((string) $result['content']) !== '') {
-            $text = trim((string) $result['content']);
+            $text = app(LlmOutputValidator::class)->validate((string) $result['content'])['text'];
             $text = mb_strlen($text) > 2000 ? mb_substr($text, 0, 1997).'…' : $text;
 
             return $this->answer($text, 'ai', __('AI-провайдер'), (string) ($agent->model ?: 'corpms.ai'));
@@ -85,7 +87,7 @@ class BumiAutoReplyService
     /**
      * @param array<int, array{title: string, content: string, source: string}> $context
      */
-    protected function systemPrompt(BumiAgent $agent, array $context = []): string
+    protected function systemPrompt(BumiAgent $agent, string $question, array $context = []): string
     {
         $parts = [
             $this->plainText((string) $agent->system_prompt),
@@ -93,6 +95,15 @@ class BumiAutoReplyService
             'Если данных недостаточно — задай один уточняющий вопрос или предложи передать обращение сотруднику.',
             UntrustedContext::RULE,
         ];
+
+        $texts = [$question, (string) $agent->knowledge];
+        foreach ($context as $item) {
+            $texts[] = (string) ($item['content'] ?? '');
+        }
+        $warning = app(PromptInjectionScanner::class)->warningFor($texts);
+        if ($warning !== '') {
+            $parts[] = $warning;
+        }
 
         $knowledge = $this->plainText((string) $agent->knowledge);
         if ($knowledge !== '') {

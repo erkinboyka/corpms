@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\Ai\DTO;
 
+use App\Support\AssistantMarkdown;
+
 /**
  * Ответ Bumi-репетитора: текст для экрана, отдельная речь для TTS и причина
  * эмоции. Речь всегда чище текста (без markdown и служебных пометок).
@@ -22,10 +24,7 @@ final readonly class BumiTutorReply
 
     public function speech(): string
     {
-        $text = preg_replace('/[#*`>_\[\]]/', '', $this->text) ?? $this->text;
-        $text = preg_replace('/\s*[\r\n]+\s*/u', ' ', $text) ?? $text;
-
-        return trim(preg_replace('/\s{2,}/u', ' ', $text) ?? $text);
+        return AssistantMarkdown::plain($this->text);
     }
 
     /** @return array<string, mixed> */

@@ -2,9 +2,9 @@
    BUMI VOICE — разговорный режим репетитора.
    ----------------------------------------------------------------------------
    TTS по умолчанию браузерный (работает и на http). STT по умолчанию серверный:
-   браузер не даст микрофон на небезопасном origin, поэтому на http используем
-   relay на http://localhost того же сайта, а если его нет — честно говорим,
-   почему диктовка недоступна.
+   браузер не даст микрофон на небезопасном origin. На http используем relay
+   на http://localhost того же сайта; на HTTPS доступен только HTTPS-relay —
+   http-relay был бы заблокирован как активный mixed content.
 
    Публичный API:
      CorpMsBumiVoice.speak(text)                 -> Promise<boolean>
@@ -31,7 +31,11 @@
     const relayUrl = attr('bumiVoiceRelay', '');
     let relayOrigin = '';
     try { relayOrigin = relayUrl ? new URL(relayUrl, location.href).origin : ''; } catch (_) { relayOrigin = ''; }
-    const relayAvailable = relayOrigin !== '';
+    // HTTPS-страница не может встроить http-iframe: это активный mixed content.
+    // Локальный http-сайт сохраняет прежний relay на http://localhost.
+    const relaySecure = relayOrigin.startsWith('https://');
+    const httpsPage = location.protocol === 'https:';
+    const relayAvailable = relayOrigin !== '' && (!httpsPage || relaySecure);
 
     let recorder = null;
     let stream = null;
@@ -152,13 +156,16 @@
     }
 
     /**
-     * http://corpms.local не считается доверенным origin. Если тот же сайт
-     * поднят на http://localhost, тихий iframe ловит микрофон там и присылает
-     * Blob родителю; родитель уже сам отправляет его на серверный STT.
+     * http://corpms.local не считается доверенным origin. При работе по http
+     * тихий iframe на http://localhost ловит микрофон и присылает Blob родителю;
+     * на HTTPS используется только HTTPS-relay. Родитель сам отправляет аудио
+     * на серверный STT через свой CSRF.
      */
     function relayDictate(hooks) {
         if (!relayAvailable) {
-            hooks.onStatus?.('Браузер даёт микрофон только по HTTPS или на localhost. Откройте сайт по защищённому адресу или настройте BUMI_VOICE_RELAY_URL.');
+            hooks.onStatus?.(httpsPage
+                ? 'Для HTTPS-сайта нужен HTTPS-relay: настройте BUMI_VOICE_RELAY_URL на защищённый origin того же сайта.'
+                : 'Браузер даёт микрофон только по HTTPS или на localhost. Откройте сайт по защищённому адресу или настройте BUMI_VOICE_RELAY_URL.');
             return null;
         }
 
@@ -198,7 +205,7 @@
                 finished = true;
                 cleanup();
                 hooks.onListening?.(false);
-                hooks.onStatus?.(data.message || 'Не удалось включить микрофон через localhost.');
+                hooks.onStatus?.(data.message || 'Не удалось включить микрофон через relay.');
                 return;
             }
             if (data.type !== 'audio' || !(data.blob instanceof Blob)) return;
@@ -216,13 +223,13 @@
         }
 
         window.addEventListener('message', onMessage);
-        hooks.onStatus?.('Включаю микрофон через localhost…');
+        hooks.onStatus?.('Включаю микрофон через доверенный relay…');
         timer = window.setTimeout(() => {
             if (finished) return;
             finished = true;
             cleanup();
             hooks.onListening?.(false);
-            hooks.onStatus?.('Микрофон не ответил. Проверьте, что сайт открыт и на http://localhost, либо используйте HTTPS.');
+            hooks.onStatus?.('Relay микрофона не ответил. Проверьте BUMI_VOICE_RELAY_URL или откройте сайт по HTTPS.');
         }, 45000);
 
         const handle = {

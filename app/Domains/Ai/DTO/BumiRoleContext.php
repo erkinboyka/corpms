@@ -36,14 +36,23 @@ final class BumiRoleContext
         return $this->role->greeting();
     }
 
-    /** Инструкция для LLM: роль и сценарий владельца курса важнее общих фраз. */
+    /** Доверенная инструкция для LLM: роль задаёт сервер, а не клиент. */
     public function instructions(): string
     {
-        $lines = [
+        return implode("\n", [
             'Ты — Bumi, корпоративный помощник. Текущая роль: '.$this->role->label().'.',
             'Работай только по контексту текущей страницы. Если данных нет — задай уточняющий вопрос, не выдумывай.',
             'Отвечай по-русски, 2–4 коротких предложения, без markdown.',
-        ];
+        ]);
+    }
+
+    /**
+     * Данные страницы и сценарий владельца уходят в LLM отдельным недоверенным
+     * блоком: даже текст сценария не должен становиться системной командой.
+     */
+    public function pageData(): string
+    {
+        $lines = [];
 
         if ($this->scenario !== '') {
             $lines[] = 'Сценарий, заданный владельцем курса (обязательный): '.$this->scenario;
@@ -53,6 +62,35 @@ final class BumiRoleContext
         }
 
         return implode("\n", $lines);
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        $tools = [];
+        foreach (is_array($data['tools'] ?? null) ? $data['tools'] : [] as $tool) {
+            if (! is_array($tool) || ! is_string($tool['label'] ?? null) || ! is_string($tool['prompt'] ?? null)) {
+                continue;
+            }
+            $normalized = [
+                'label' => $tool['label'],
+                'icon' => is_string($tool['icon'] ?? null) ? $tool['icon'] : 'ti-sparkles',
+                'prompt' => $tool['prompt'],
+            ];
+            if (is_string($tool['mode'] ?? null) && $tool['mode'] !== '') {
+                $normalized['mode'] = $tool['mode'];
+            }
+            $tools[] = $normalized;
+        }
+
+        /** @var list<array{label: string, icon: string, prompt: string, mode?: string}> $tools */
+        return new self(
+            BumiRole::safe(is_string($data['role'] ?? null) ? $data['role'] : null),
+            is_string($data['scope'] ?? null) ? $data['scope'] : '',
+            is_string($data['context'] ?? null) ? $data['context'] : '',
+            is_string($data['scenario'] ?? null) ? $data['scenario'] : '',
+            $tools,
+        );
     }
 
     /** @return array<string, mixed> */

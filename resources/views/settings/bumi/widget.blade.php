@@ -223,8 +223,12 @@
     }
 
     function poll() {
-        fetch(endpoint + '?visitor=' + encodeURIComponent(visitor) + '&since=' + lastId, {
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        fetch(endpoint + '?since=' + lastId, {
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Bumi-Visitor': visitor
+            },
             credentials: 'same-origin'
         }).then(function (response) {
             if (!response.ok) { throw new Error('HTTP ' + response.status); }
@@ -263,10 +267,11 @@
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': csrf ? csrf.content : ''
+                'X-CSRF-TOKEN': csrf ? csrf.content : '',
+                'X-Bumi-Visitor': visitor
             },
             credentials: 'same-origin',
-            body: JSON.stringify({ visitor: visitor, message: text, client_message_id: id })
+            body: JSON.stringify({ message: text, client_message_id: id })
         }).then(function (response) {
             if (response.status === 403 || response.status === 422) {
                 throw new Error('unavailable');

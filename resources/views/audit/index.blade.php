@@ -83,6 +83,7 @@
 
 {{-- кнопка сброса — отдельным уровнем под фильтрами, чтобы не тянуться к краю --}}
 <div class="d-flex justify-content-end mb-3">
+    <a href="{{ route('audit.archive.index') }}" class="btn btn-outline-primary me-2"><i class="ti ti-archive me-1"></i>{{ __('Архив аудита') }}</a>
     <a href="{{ route('audit.index') }}" class="btn btn-outline-secondary"><i class="ti ti-filter-off me-1"></i>{{ __('Сбросить') }}</a>
 </div>
 

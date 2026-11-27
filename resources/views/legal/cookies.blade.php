@@ -1,6 +1,7 @@
 @extends('layouts.tabler')
 @section('title', __('Политика cookie'))
-@section('meta_description', __('Какие cookie использует BM Systems и как управлять ими в браузере'))
+@section('meta_robots', 'index,follow')
+@section('meta_description', __('Какие cookie использует :brand и как управлять ими в браузере', ['brand' => config('brand.name')]))
 
 @section('content')
     @include('legal.partials.shell', [

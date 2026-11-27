@@ -1,6 +1,8 @@
 {{-- Консервативный service worker: кэшируются только версионированные
      статические файлы витрины. HTML, вход, API и любые данные не кэшируются. --}}
 const ENABLED = @json($enabled);
+const MOBILE_ENABLED = @json((bool) config('corpms.mobile.check_in_enabled'));
+const SYNC_TAG = 'corpms-mobile-checkin';
 const VERSION = 'corpms-sw-v1';
 const CACHE = VERSION + '-assets';
 
@@ -36,6 +38,22 @@ self.addEventListener('activate', function (event) {
                 .map(function (key) { return caches.delete(key); }),
         );
         await self.clients.claim();
+    })());
+});
+
+// P2-1: фоновая синхронизация только просит открытые страницы сбросить
+// свою локальную очередь. Никаких POST-ответов и пользовательских данных
+// в кэш воркера не попадает.
+self.addEventListener('sync', function (event) {
+    if (!ENABLED || !MOBILE_ENABLED || event.tag !== SYNC_TAG) {
+        return;
+    }
+
+    event.waitUntil((async function () {
+        const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        await Promise.all(pages.map(function (page) {
+            page.postMessage({ type: 'corpms:flush-mobile-checkin' });
+        }));
     })());
 });
 

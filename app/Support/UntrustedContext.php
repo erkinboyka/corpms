@@ -23,10 +23,13 @@ final class UntrustedContext
     public static function wrap(string $source, string $content): string
     {
         $normalized = (string) preg_replace('/[^a-z0-9_-]/i', '', $source);
+        // Невидимые символы и role-токены не должны менять границы блока
+        // даже при копировании текста из документов/чатов.
+        $visible = (new PromptInjectionScanner())->normalize($content);
         $safe = str_ireplace(
-            ['<untrusted_data', '</untrusted_data'],
-            ['&lt;untrusted_data', '&lt;/untrusted_data'],
-            $content,
+            ['<untrusted_data', '</untrusted_data', '<|', '[SYSTEM]', '[/SYSTEM]'],
+            ['&lt;untrusted_data', '&lt;/untrusted_data', '&lt;|', '&#91;SYSTEM&#93;', '&#91;/SYSTEM&#93;'],
+            $visible,
         );
 
         return '<untrusted_data source="'.($normalized !== '' ? $normalized : 'data').'">'

@@ -81,7 +81,9 @@
                                     <div class="crm-table__main">{{ $deal->title }}</div>
                                     <div class="crm-table__sub">№{{ $deal->id }} {{ __('вероятность') }} {{ $deal->probability }}%</div>
                                 </td>
-                                <td><span class="crm-chip {{ $deal->stage->value === 'won' ? 'crm-chip--green' : ($deal->stage->value === 'lost' ? 'crm-chip--red' : '') }}">{{ $crm_label('crm_deal_stage', $deal->stage->value) }}</span></td>
+                                <td>
+                                    <span class="crm-chip {{ $deal->pipelineStage?->is_won || $deal->pipelineStage?->legacy_stage?->value === 'won' ? 'crm-chip--green' : ($deal->pipelineStage?->legacy_stage?->value === 'lost' ? 'crm-chip--red' : '') }}">{{ $deal->pipelineStage?->name ?? $crm_label('crm_deal_stage', $deal->stage->value) }}</span>
+                                </td>
                                 <td class="text-end">{{ number_format((float) $deal->amount, 0, ',', ' ') }}</td>
                                 <td class="text-secondary">{{ $deal->expected_close_date?->format('d.m.Y') ?? '—' }}</td>
                                 <td class="text-secondary">{{ $deal->owner ? $deal->owner->last_name : '—' }}</td>
@@ -354,7 +356,7 @@
                             <label class="form-label" for="nd-stage">{{ __('Стадия') }}</label>
                             <select id="nd-stage" name="stage" class="form-select">
                                 @foreach ($stages as $stage)
-                                    <option value="{{ $stage->value }}" @selected(old('stage', 'new') === $stage->value)>{{ $crm_label('crm_deal_stage', $stage->value) }}</option>
+                                    <option value="{{ $stage->code }}" @selected(old('stage', $stages->first()?->code ?? 'new') === $stage->code)>{{ $stage->name }}</option>
                                 @endforeach
                             </select>
                         </div>

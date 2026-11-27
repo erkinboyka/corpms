@@ -6,9 +6,11 @@ namespace App\Domains\Ai\Services;
 
 use App\Models\AiConversation;
 use App\Models\AttendanceRecord;
+use App\Models\CrmClient;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\Task;
+use App\Support\LlmOutputValidator;
 use App\Support\SettingsService;
 use App\Support\UntrustedContext;
 use Throwable;
@@ -175,6 +177,7 @@ class AiPanelService extends AiAssistantService
         foreach ([
             fn (): ?array => $this->intentMemory($asker, $question),
             fn (): ?array => $this->intentBumi($asker, $question, $facts),
+            fn (): ?array => $this->intentCrm($asker, $question, $q),
             fn (): ?array => $this->intentLateAttendees($asker, $question),
             fn (): ?array => $this->intentGuide($asker, $q),
             fn (): ?array => $this->intentTemplateCatalog($asker, $q),
@@ -194,6 +197,179 @@ class AiPanelService extends AiAssistantService
             if ($result !== null) {
                 return $result;
             }
+        }
+
+        return null;
+    }
+
+    /**
+     * Bumi CRM: узкий read-only/draft-only слой поверх данных CRM.
+     * Никаких mutation-инструментов и отправки сообщений из панели.
+     */
+    protected function intentCrm(Employee $asker, string $question, string $q): ?array
+    {
+        if ($asker->user === null) {
+            return null;
+        }
+
+        $canView = $this->permissions->check($asker->user, 'crm.view') !== false;
+        $canManage = $this->permissions->check($asker->user, 'crm.manage') !== false;
+        if (! $canView && ! $canManage) {
+            return null;
+        }
+
+        /** @var BumiCrmCopilotService $crm */
+        $crm = app(BumiCrmCopilotService::class);
+
+        if ($canView && preg_match('/(?:воронк|стади|прогноз|сводк[а-я]* по сдел|сдел[а-я]* по стади|сколько открытых сдел)/iu', $q)) {
+            $data = $crm->pipelineInsights($asker);
+            $rows = array_map(static fn (array $stage): array => [
+                $stage['name'],
+                (string) $stage['count'],
+                self::crmMoney($stage['amount']),
+                $stage['probability'].'%',
+            ], $data['stages']);
+
+            $blocks = [];
+            if ($rows !== []) {
+                $blocks[] = [
+                    'type' => 'chart',
+                    'title' => __('Открытые сделки по стадиям'),
+                    'data' => array_map(static fn (array $stage): array => [
+                        'label' => $stage['name'],
+                        'value' => $stage['count'],
+                    ], $data['stages']),
+                ];
+                $blocks[] = ['type' => 'table', 'title' => __('Стадии CRM'), 'rows' => $rows];
+            }
+            $blocks[] = [
+                'type' => 'actions',
+                'items' => [$this->action(__('Открыть воронку'), (string) $data['url'], 'ti-filter')],
+            ];
+
+            return [
+                'reply' => sprintf(
+                    __('В воронке %d открытых сделок на %s; прогноз по вероятностям стадий — %s. Застарелых сделок (более %d дней) — %d.'),
+                    $data['open_deals'],
+                    self::crmMoney($data['open_amount']),
+                    self::crmMoney($data['weighted_forecast']),
+                    $data['stale_days'],
+                    $data['stale_deals'],
+                ),
+                'blocks' => $blocks,
+            ];
+        }
+
+        if ($canView && preg_match('/(?:застря|застарел|давн[оыя]|без движен|просроченн[а-я]* сдел|stale)/iu', $q)) {
+            $data = $crm->staleDeals($asker, 5);
+            if ($data['count'] === 0) {
+                return [
+                    'reply' => sprintf(__('Застарелых сделок (более %d дней) нет.'), $data['stale_days']),
+                    'blocks' => [],
+                ];
+            }
+
+            $rows = array_map(static fn (array $deal): array => [
+                $deal['title'],
+                (string) ($deal['client'] ?? '—'),
+                $deal['stage'],
+                self::crmMoney($deal['amount']),
+                $deal['days_stale'].' '.__('дн.'),
+            ], $data['items']);
+
+            return [
+                'reply' => sprintf(__('Нашёл %d сделок без движения более %d дней.'), $data['count'], $data['stale_days']),
+                'blocks' => [
+                    ['type' => 'table', 'title' => __('Застарелые сделки'), 'rows' => $rows],
+                    [
+                        'type' => 'actions',
+                        'items' => [$this->action(__('Открыть сделки'), (string) $data['url'], 'ti-alert-triangle')],
+                    ],
+                    $this->crmSourcesBlock($data),
+                ],
+            ];
+        }
+
+        if (preg_match('/(?:черновик|follow.?up|фоллоу|письм[оа] клиенту|напомнить клиенту)/iu', $q)) {
+            if (! $canView || ! $canManage) {
+                return [
+                    'reply' => __('Для черновика нужны права на просмотр и ведение CRM. Данные не изменены.'),
+                    'blocks' => [],
+                ];
+            }
+
+            $clientId = $this->crmClientFromQuestion($asker, $question);
+            if ($clientId === null) {
+                return [
+                    'reply' => __('Не нашёл клиента по названию в вашей компании. Уточните название — черновик не создан.'),
+                    'blocks' => [],
+                ];
+            }
+
+            $data = $crm->followUpDraft($asker, $clientId);
+
+            return [
+                'reply' => (string) $data['message'],
+                'blocks' => [
+                    ['type' => 'text', 'title' => __('Черновик (не отправлен)'), 'content' => (string) $data['draft']],
+                    [
+                        'type' => 'actions',
+                        'items' => [$this->action(__('Открыть карточку клиента'), (string) $data['confirm_url'])],
+                    ],
+                    $this->crmSourcesBlock($data),
+                ],
+            ];
+        }
+
+        if ($canView && preg_match('/(?:истори[а-я]* клиент|по клиенту|карточк[а-я]* клиент|клиент[а-я]+[^?!]*сдел)/iu', $q)) {
+            $clientId = $this->crmClientFromQuestion($asker, $question);
+            if ($clientId === null) {
+                return [
+                    'reply' => __('Не нашёл клиента по названию в вашей компании. Уточните название.'),
+                    'blocks' => [],
+                ];
+            }
+
+            $data = $crm->clientHistory($asker, $clientId);
+            $dealRows = array_map(static fn (array $deal): array => [
+                $deal['title'],
+                $deal['stage'],
+                self::crmMoney($deal['amount']),
+            ], $data['deals']);
+            $activityRows = array_map(static fn (array $activity): array => [
+                $activity['kind'],
+                $activity['subject'],
+                (string) ($activity['due_at'] ?? '—'),
+                $activity['completed'] ? __('выполнено') : __('открыто'),
+            ], $data['activities']);
+
+            $blocks = [];
+            if ($dealRows !== []) {
+                $blocks[] = ['type' => 'table', 'title' => __('Сделки клиента'), 'rows' => $dealRows];
+            }
+            if ($activityRows !== []) {
+                $blocks[] = ['type' => 'table', 'title' => __('Активности клиента'), 'rows' => $activityRows];
+            }
+            $blocks[] = [
+                'type' => 'actions',
+                'items' => [
+                    $this->action(__('Карточка клиента'), (string) $data['url'], 'ti-user'),
+                    $this->action(__('Сделки CRM'), (string) route('crm.deals.index', ['q' => $data['client']['name']]), 'ti-filter'),
+                ],
+            ];
+            $blocks[] = $this->crmSourcesBlock($data);
+
+            return [
+                'reply' => __(
+                    'Клиент :name: открытых сделок — :open, в работе :pending активностей. Ниже факты из CRM.',
+                    [
+                        'name' => $data['client']['name'],
+                        'open' => $data['metrics']['deals_open'],
+                        'pending' => $data['metrics']['activities_pending'],
+                    ],
+                ),
+                'blocks' => $blocks,
+            ];
         }
 
         return null;
@@ -1142,8 +1318,17 @@ class AiPanelService extends AiAssistantService
             .'только если данные блоков полностью берутся из фактов. URL — относительные (начинаются с /). '
             .'Больше ничего после json-блока не пиши.'
             .UntrustedContext::RULE
+            .$this->injectionWarning($question, $rag, $history)
             .$this->ragSystemMessage($rag)
             .$this->memoryContext($asker);
+
+        // Роль и сценарий страницы приходят сервером (BumiRoleService), а не
+        // из клиентского флага. Сценарий — данные, поэтому обёрнут отдельно.
+        $bumiRole = app(BumiRoleService::class)->current();
+        $system .= "\n".$bumiRole->instructions()
+            .($bumiRole->pageData() !== ''
+                ? "\n".UntrustedContext::wrap('bumi_page', $bumiRole->pageData())
+                : '');
 
         $message = $this->postWithTools([
             ['role' => 'system', 'content' => $system],
@@ -1154,6 +1339,11 @@ class AiPanelService extends AiAssistantService
 
         $content = $message['content'] ?? null;
         if (! is_string($content) || trim($content) === '') {
+            return false;
+        }
+
+        $content = app(LlmOutputValidator::class)->validate($content)['text'];
+        if ($content === '') {
             return false;
         }
 
@@ -1364,6 +1554,50 @@ class AiPanelService extends AiAssistantService
     }
 
     /* -------------------- помощники -------------------- */
+
+    private static function crmMoney(float|int $amount): string
+    {
+        return number_format((float) $amount, 2, ',', ' ');
+    }
+
+    /** @param array<string, mixed> $data @return array<string, mixed> */
+    private function crmSourcesBlock(array $data): array
+    {
+        $items = [];
+        foreach (is_array($data['sources'] ?? null) ? $data['sources'] : [] as $source) {
+            if (! is_array($source) || ! isset($source['label'], $source['url'])) {
+                continue;
+            }
+            $items[] = [
+                'label' => (string) $source['label'],
+                'url' => $this->relativeUrl((string) $source['url']),
+            ];
+        }
+
+        return [
+            'type' => 'sources',
+            'context' => __('Источники ответа, подтверждённые данными CRM'),
+            'items' => $items,
+        ];
+    }
+
+    /** Клиент ищется только по названию из компании вызывающего. */
+    private function crmClientFromQuestion(Employee $asker, string $question): ?int
+    {
+        $clients = CrmClient::query()
+            ->where('company_id', $asker->company_id)
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get(['id', 'name']);
+
+        foreach ($clients as $client) {
+            if (mb_stripos($question, (string) $client->name) !== false) {
+                return (int) $client->id;
+            }
+        }
+
+        return $clients->count() === 1 ? (int) $clients->first()?->id : null;
+    }
 
     /**
      * Кнопка-ссылка для блоков панели.

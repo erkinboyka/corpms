@@ -46,7 +46,7 @@ class BiChatToolsTest extends TestCase
             'company_id' => $this->company->id,
             'user_id' => $this->user->id,
             'employee_no' => 'C-1',
-            'first_name' => 'Бими',
+            'first_name' => 'Bumi',
             'last_name' => 'Аналитик',
             'hired_at' => '2025-01-01',
             'status' => 'active',
@@ -140,7 +140,7 @@ class BiChatToolsTest extends TestCase
 
     public function test_add_widget_tool_compiles_spec_and_records_undo(): void
     {
-        $context = new BiToolContext($this->dashboard);
+        $context = new BiToolContext($this->dashboard, ['*']);
 
         $result = app(AiToolRegistry::class)->execute($this->employee, 'add_widget', [
             'title' => 'Клиенты',
@@ -160,7 +160,7 @@ class BiChatToolsTest extends TestCase
 
     public function test_undo_restores_filters_titles_and_removes_created_widget(): void
     {
-        $context = new BiToolContext($this->dashboard);
+        $context = new BiToolContext($this->dashboard, ['*']);
         $registry = app(AiToolRegistry::class);
 
         $registry->execute($this->employee, 'add_widget', [
@@ -203,7 +203,7 @@ class BiChatToolsTest extends TestCase
     {
         $result = app(AiToolRegistry::class)->execute($this->employee, 'set_filter', [
             'filters' => [['column' => 'c.name; DROP TABLE crm_clients', 'op' => '=']],
-        ], new BiToolContext($this->dashboard));
+        ], new BiToolContext($this->dashboard, ['*']));
 
         $this->assertFalse($result['ok']);
         $this->assertSame('invalid_filter_column', $result['error']);
@@ -222,20 +222,33 @@ class BiChatToolsTest extends TestCase
         $this->assertSame(0, BiChatMessage::query()->count());
     }
 
-    public function test_chat_executes_tool_calls_and_supports_undo_and_rating(): void
+    public function test_chat_proposes_tool_calls_then_applies_them_after_confirmation_and_supports_undo(): void
     {
         $this->fakeAi([$this->addWidgetCall()]);
 
         $response = $this->postJson(route('bi.dashboards.chat', $this->dashboard), [
             'message' => 'Покажи метрику числа клиентов на дашборде',
-        ])->assertOk()->assertJsonPath('ok', true)->assertJsonPath('undoable', true);
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('needs_confirmation', true)
+            ->assertJsonPath('undoable', false);
 
-        $this->assertSame(1, $this->dashboard->widgets()->count());
+        // До подтверждения база не меняется.
+        $this->assertSame(0, $this->dashboard->widgets()->count());
 
         $messageId = (int) $response->json('id');
         $message = BiChatMessage::query()->findOrFail($messageId);
         $this->assertSame('add_widget', $message->payload['effects'][0]['tool']);
-        $this->assertNotEmpty($message->payload['undo']);
+        $this->assertTrue($message->payload['needs_confirmation']);
+        $this->assertNotEmpty($message->payload['proposals'][0]['fingerprint']);
+        $this->assertNotEmpty($response->json('confirm_url'));
+
+        $this->postJson(route('bi.chat.approve', ['dashboard' => $this->dashboard, 'message' => $message]))
+            ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('undoable', true);
+
+        $this->assertSame(1, $this->dashboard->widgets()->count());
+        $this->assertNotEmpty($message->fresh()->payload['undo']);
+        $this->assertNull($message->fresh()->payload['needs_confirmation'] ?? null);
 
         $this->postJson(route('bi.chat.rating', ['message' => $message]), ['rating' => 5])
             ->assertOk()->assertJsonPath('rating', 5);
@@ -246,6 +259,99 @@ class BiChatToolsTest extends TestCase
 
         $this->assertSame(0, $this->dashboard->widgets()->count());
         $this->assertNotNull($message->fresh()->undone_at);
+    }
+
+    public function test_mutating_tool_requires_fingerprint_of_exact_arguments_and_dashboard(): void
+    {
+        $registry = app(AiToolRegistry::class);
+        $args = [
+            'title' => 'Клиенты',
+            'family' => 'mini-counters',
+            'type' => 'cards',
+            'spec' => $this->structuredSpec(),
+        ];
+
+        $pending = $registry->execute($this->employee, 'add_widget', $args, new BiToolContext($this->dashboard));
+        $this->assertFalse($pending['ok']);
+        $this->assertSame('confirmation_required', $pending['error']);
+        $this->assertTrue($pending['result']['needs_confirmation']);
+        $this->assertNotEmpty($pending['result']['fingerprint']);
+        $this->assertSame(0, $this->dashboard->widgets()->count());
+
+        // Отпечаток привязан к аргументам: изменённый title не проходит.
+        $changed = $args;
+        $changed['title'] = 'Другие клиенты';
+        $otherContext = new BiToolContext($this->dashboard, [$pending['result']['fingerprint']]);
+        $this->assertFalse($registry->execute($this->employee, 'add_widget', $changed, $otherContext)['ok']);
+        $this->assertSame(0, $this->dashboard->widgets()->count());
+
+        // И к дашборду: чужой дашборд с тем же отпечатком не проходит.
+        $foreignDashboard = BiDashboard::query()->create([
+            'company_id' => $this->company->id,
+            'name' => 'Другой дашборд',
+        ]);
+        $foreignContext = new BiToolContext($foreignDashboard, [$pending['result']['fingerprint']]);
+        $this->assertFalse($registry->execute($this->employee, 'add_widget', $args, $foreignContext)['ok']);
+        $this->assertSame(0, $foreignDashboard->widgets()->count());
+
+        $this->assertTrue($registry->execute($this->employee, 'add_widget', $args, $otherContext)['ok']);
+        $this->assertSame(1, $this->dashboard->widgets()->count());
+    }
+
+    public function test_confirmation_is_idempotent_and_rejects_foreign_requests(): void
+    {
+        $this->fakeAi([$this->addWidgetCall()]);
+        $response = $this->postJson(route('bi.dashboards.chat', $this->dashboard), [
+            'message' => 'Покажи метрику числа клиентов на дашборде',
+        ])->assertOk();
+        $message = BiChatMessage::query()->findOrFail((int) $response->json('id'));
+        $approveUrl = route('bi.chat.approve', ['dashboard' => $this->dashboard, 'message' => $message]);
+
+        $this->postJson($approveUrl)->assertOk()->assertJsonPath('already_confirmed', false);
+        $this->postJson($approveUrl)->assertOk()->assertJsonPath('already_confirmed', true);
+        $this->assertSame(1, $this->dashboard->widgets()->count(), 'повторное подтверждение не дублирует виджет');
+
+        $otherCompany = Company::create(['name' => 'Hitl Other', 'code' => 'hitlother']);
+        $foreign = BiDashboard::query()->create([
+            'company_id' => $otherCompany->id,
+            'name' => 'Чужой дашборд',
+        ]);
+        // EnsureTenantIsolation не даёт подменить вложенный message из другого дашборда.
+        $this->postJson(route('bi.chat.approve', ['dashboard' => $foreign, 'message' => $message]))
+            ->assertNotFound();
+
+        $otherUser = User::factory()->create(['email' => 'bi-chat-other@corpms.demo']);
+        Employee::create([
+            'company_id' => $this->company->id,
+            'user_id' => $otherUser->id,
+            'employee_no' => 'C-2',
+            'first_name' => 'Другой',
+            'last_name' => 'Сотрудник',
+            'hired_at' => '2025-01-01',
+            'status' => 'active',
+        ]);
+        EmployeeRole::create([
+            'employee_id' => Employee::query()->where('user_id', $otherUser->id)->value('id'),
+            'role_id' => Role::query()->where('slug', 'super_admin')->value('id'),
+        ]);
+
+        $this->actingAs($otherUser)->postJson($approveUrl)->assertForbidden();
+    }
+
+    public function test_pending_tool_arguments_are_not_sent_back_to_the_model(): void
+    {
+        $this->fakeAi([$this->addWidgetCall('Секретный виджет')]);
+
+        $this->postJson(route('bi.dashboards.chat', $this->dashboard), [
+            'message' => 'Покажи метрику числа клиентов на дашборде',
+        ])->assertOk()->assertJsonPath('needs_confirmation', true);
+
+        // При ожидании подтверждения второй запрос к LLM не делается, а
+        // аргументы инструмента остаются только в серверном payload.
+        Http::assertSentCount(1);
+        Http::assertSent(function ($request): bool {
+            return ! str_contains((string) $request->body(), 'Секретный виджет');
+        });
     }
 
     public function test_chat_is_scoped_to_the_tenant(): void

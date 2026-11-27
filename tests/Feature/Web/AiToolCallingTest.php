@@ -281,11 +281,15 @@ class AiToolCallingTest extends TestCase
             $tools = collect($request->data()['messages'])->where('role', 'tool');
 
             return $tools->contains(function (array $message): bool {
-                $content = json_decode((string) $message['content'], true);
+                // OWASP LLM01: результат инструмента приходит в LLM как недоверенный блок
+                $content = (string) $message['content'];
+                self::assertStringStartsWith('<untrusted_data source="toolsearch_documents">', $content);
+                $json = trim((string) preg_replace('/^<untrusted_data[^>]*>|<\/untrusted_data>$/', '', $content));
+                $decoded = json_decode($json, true);
 
-                return is_array($content)
-                    && ($content['ok'] ?? false) === true
-                    && str_contains((string) ($content['result']['items'][0]['title'] ?? ''), 'Приказ о бюджете');
+                return is_array($decoded)
+                    && ($decoded['ok'] ?? false) === true
+                    && str_contains((string) ($decoded['result']['items'][0]['title'] ?? ''), 'Приказ о бюджете');
             });
         });
 

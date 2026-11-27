@@ -51,6 +51,18 @@ class CrmClient extends Model
         return $this->hasMany(CrmActivity::class, 'client_id');
     }
 
+    /** @return HasMany<SalesQuote, $this> */
+    public function salesQuotes(): HasMany
+    {
+        return $this->hasMany(SalesQuote::class, 'client_id');
+    }
+
+    /** @return HasMany<SalesOrder, $this> */
+    public function salesOrders(): HasMany
+    {
+        return $this->hasMany(SalesOrder::class, 'client_id');
+    }
+
     public function owner(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'owner_id');

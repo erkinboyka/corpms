@@ -50,6 +50,9 @@
             "@php artisan config:clear --ansi @no_additional_args",
             "@php artisan test --do-not-cache-result"
         ],
+        "ai-eval": [
+            "@php artisan bumi:ai-eval --mode=fixture"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

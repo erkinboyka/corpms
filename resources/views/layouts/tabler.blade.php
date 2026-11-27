@@ -11,14 +11,27 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="description" content="@yield('meta_description', __('BM Systems — единая бизнес-платформа: сотрудники, задачи, CRM, финансы, документы и аналитика в одном интерфейсе.'))">
-    <meta name="robots" content="@yield('meta_robots', 'index,follow')">
+    <meta name="description" content="@yield('meta_description', __(':brand — единая бизнес-платформа: сотрудники, задачи, CRM, финансы, документы и аналитика в одном интерфейсе.', ['brand' => config('brand.name')]))">
+    {{-- Приватные страницы не должны попадать в выдачу; публичные явно переопределяют секцию. --}}
+    <meta name="robots" content="@yield('meta_robots', 'noindex,nofollow')">
     <link rel="canonical" href="{{ url()->current() }}">
-    <meta property="og:title" content="@yield('title', 'BM Systems') — BM Systems">
-    <meta property="og:description" content="@yield('meta_description', __('BM Systems — единая бизнес-платформа.'))">
+    <link rel="manifest" href="{{ route('pwa.manifest') }}">
+    <meta name="theme-color" content="#0d6efd">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <meta property="og:title" content="@yield('title', config('brand.name')) — {{ config('brand.name') }}">
+    <meta property="og:description" content="@yield('meta_description', config('brand.slogan'))">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ url()->current() }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @if (config('corpms.pwa.enabled') || config('corpms.service_worker.enabled'))
+        <script>
+            if ('serviceWorker' in navigator) {
+                window.addEventListener('load', function () {
+                    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+                });
+            }
+        </script>
+    @endif
     @if (config('broadcasting.default') === 'reverb' && config('broadcasting.connections.reverb.key'))
         {{-- параметры realtime-канала для Echo (см. assets/js/bm-realtime.js) --}}
         <meta name="reverb-key" content="{{ config('broadcasting.connections.reverb.key') }}">
@@ -29,7 +42,7 @@
             <meta name="employee-id" content="{{ (string) auth()->user()->employee?->id }}">
         @endauth
     @endif
-    <title>@yield('title', 'BM Systems') — BM Systems</title>
+    <title>@yield('title', config('brand.name')) — {{ config('brand.name') }}</title>
 
     {{-- тема до отрисовки (без «вспышки») --}}
     <script>
@@ -269,7 +282,7 @@
                         <a href="{{ route('terms') }}" class="text-secondary">{{ __('Условия') }}</a> ·
                         <a href="{{ route('cookies') }}" class="text-secondary">Cookie</a>
                     </span>
-                    <span class="text-secondary">© {{ date('Y') }}</span>
+                    <span class="text-secondary">© {{ config('brand.copyright_year') }} {{ config('brand.legal_owner') }} · {{ config('brand.name') }}</span>
                 </div>
             </div>
         </footer>

@@ -11,6 +11,7 @@ use App\Http\Controllers\Web\AccountingEntryController;
 use App\Http\Controllers\Web\AccountingReportController;
 use App\Http\Controllers\Web\AiController;
 use App\Http\Controllers\Web\AnalyticsController;
+use App\Http\Controllers\Web\AutomationRuleController;
 use App\Http\Controllers\Web\AttendanceController;
 use App\Http\Controllers\Web\AttendanceCorrectionController;
 use App\Http\Controllers\Web\AttendanceOffsiteController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\Web\CrmActivityController;
 use App\Http\Controllers\Web\CrmClientController;
 use App\Http\Controllers\Web\CrmDealController;
 use App\Http\Controllers\Web\CrmLeadController;
+use App\Http\Controllers\Web\CrmPipelineController;
 use App\Http\Controllers\Web\DepartmentController;
 use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\DocumentTemplateController;
@@ -44,6 +46,7 @@ use App\Http\Controllers\Web\ImportController;
 use App\Http\Controllers\Web\IntegrationController;
 use App\Http\Controllers\Web\InventoryController;
 use App\Http\Controllers\Web\LmsController;
+use App\Http\Controllers\Web\MarketingCampaignController;
 use App\Http\Controllers\Web\LocaleController;
 use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\OnboardingController;
@@ -55,6 +58,9 @@ use App\Http\Controllers\Web\ProjectMilestoneController;
 use App\Http\Controllers\Web\PurchaseController;
 use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\RfidController;
+use App\Http\Controllers\Web\SalesController;
+use App\Http\Controllers\Web\SalesDashboardController;
+use App\Http\Controllers\Web\SupportTicketController;
 use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SearchController;
 use App\Http\Controllers\Web\SettingsController;
@@ -98,10 +104,20 @@ Route::view('/privacy', 'legal.privacy')->name('privacy');
 Route::view('/terms', 'legal.terms')->name('terms');
 Route::view('/cookies', 'legal.cookies')->name('cookies');
 Route::get('/sitemap.xml', function () {
-    $urls = ['/', '/privacy', '/terms', '/cookies'];
+    $base = rtrim((string) config('brand.domain'), '/');
+    $urls = [
+        '/' => ['daily', '1.0'],
+        '/privacy' => ['monthly', '0.5'],
+        '/terms' => ['monthly', '0.5'],
+        '/cookies' => ['monthly', '0.5'],
+    ];
+
     $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-    foreach ($urls as $u) {
-        $xml .= '<url><loc>'.e(url($u)).'</loc></url>';
+    foreach ($urls as $path => [$frequency, $priority]) {
+        $xml .= '<url><loc>'.e($base.$path).'</loc>'
+            .'<lastmod>'.now()->toDateString().'</lastmod>'
+            .'<changefreq>'.$frequency.'</changefreq>'
+            .'<priority>'.$priority.'</priority></url>';
     }
     $xml .= '</urlset>';
 
@@ -261,6 +277,59 @@ Route::middleware('auth')->group(function () {
     Route::post('/crm/activities/{activity}/complete', [CrmActivityController::class, 'complete'])->middleware('permission:crm.manage@company')->name('crm.activities.complete');
     Route::post('/crm/activities/{activity}/reopen', [CrmActivityController::class, 'reopen'])->middleware('permission:crm.manage@company')->name('crm.activities.reopen');
 
+    Route::get('/crm/pipeline', [CrmPipelineController::class, 'index'])->middleware('permission:crm.view')->name('crm.pipeline.index');
+    Route::post('/crm/pipeline/stages', [CrmPipelineController::class, 'storeStage'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.stages.store');
+    Route::patch('/crm/pipeline/stages/{stage}', [CrmPipelineController::class, 'updateStage'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.stages.update');
+    Route::post('/crm/pipeline/stages/{stage}/toggle', [CrmPipelineController::class, 'toggleStage'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.stages.toggle');
+    Route::post('/crm/pipeline/fields', [CrmPipelineController::class, 'storeField'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.fields.store');
+    Route::patch('/crm/pipeline/fields/{field}', [CrmPipelineController::class, 'updateField'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.fields.update');
+    Route::post('/crm/pipeline/fields/{field}/toggle', [CrmPipelineController::class, 'toggleField'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.fields.toggle');
+    Route::put('/crm/pipeline/rules', [CrmPipelineController::class, 'saveRules'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.rules.update');
+    Route::put('/crm/pipeline/transitions', [CrmPipelineController::class, 'syncTransitions'])->middleware('permission:crm.pipeline.manage@company')->name('crm.pipeline.transitions.sync');
+
+    /* ---------- продажи (Sales loop) ---------- */
+    Route::get('/sales/dashboard', [SalesDashboardController::class, 'index'])->middleware('permission:sales.view')->name('sales.dashboard.index');
+
+    Route::get('/sales/quotes', [SalesController::class, 'quotesIndex'])->middleware('permission:sales.view')->name('sales.quotes.index');
+    Route::post('/sales/quotes', [SalesController::class, 'storeQuote'])->middleware('permission:sales.manage@company')->name('sales.quotes.store');
+    Route::post('/sales/quotes/{quote}/send', [SalesController::class, 'sendQuote'])->middleware('permission:sales.manage@company')->name('sales.quotes.send');
+    Route::post('/sales/quotes/{quote}/accept', [SalesController::class, 'acceptQuote'])->middleware('permission:sales.manage@company')->name('sales.quotes.accept');
+    Route::post('/sales/quotes/{quote}/reject', [SalesController::class, 'rejectQuote'])->middleware('permission:sales.manage@company')->name('sales.quotes.reject');
+    Route::post('/sales/quotes/{quote}/convert', [SalesController::class, 'convertQuote'])->middleware('permission:sales.manage@company')->name('sales.quotes.convert');
+
+    Route::get('/sales/orders', [SalesController::class, 'ordersIndex'])->middleware('permission:sales.view')->name('sales.orders.index');
+    Route::post('/sales/orders', [SalesController::class, 'storeOrder'])->middleware('permission:sales.manage@company')->name('sales.orders.store');
+    Route::get('/sales/orders/{order}', [SalesController::class, 'showOrder'])->middleware('permission:sales.view')->name('sales.orders.show');
+    Route::post('/sales/orders/{order}/confirm', [SalesController::class, 'confirmOrder'])->middleware('permission:sales.manage@company')->name('sales.orders.confirm');
+    Route::post('/sales/orders/{order}/invoice', [SalesController::class, 'invoiceOrder'])->middleware('permission:sales.manage@company')->name('sales.orders.invoice');
+    Route::post('/sales/orders/{order}/ship', [SalesController::class, 'shipOrder'])->middleware('permission:sales.manage@company')->name('sales.orders.ship');
+    Route::post('/sales/orders/{order}/payments', [SalesController::class, 'storePayment'])->middleware('permission:sales.manage@company')->name('sales.orders.payments.store');
+    Route::get('/sales/returns', [SalesController::class, 'returnsIndex'])->middleware('permission:sales.view')->name('sales.returns.index');
+    Route::post('/sales/orders/{order}/returns', [SalesController::class, 'storeReturn'])->middleware('permission:sales.manage@company')->name('sales.returns.store');
+    Route::post('/sales/returns/{return}/confirm', [SalesController::class, 'confirmReturn'])->middleware('permission:sales.manage@company')->name('sales.returns.confirm');
+    Route::post('/sales/returns/{return}/cancel', [SalesController::class, 'cancelReturn'])->middleware('permission:sales.manage@company')->name('sales.returns.cancel');
+
+    /* ---------- поддержка, автоматизации и рассылки ---------- */
+    Route::get('/support/tickets', [SupportTicketController::class, 'index'])->middleware('permission:support.view')->name('support.tickets.index');
+    Route::post('/support/tickets', [SupportTicketController::class, 'store'])->middleware('permission:support.manage@company')->name('support.tickets.store');
+    Route::get('/support/tickets/{ticket}', [SupportTicketController::class, 'show'])->middleware('permission:support.view')->name('support.tickets.show');
+    Route::post('/support/tickets/{ticket}/messages', [SupportTicketController::class, 'message'])->middleware('permission:support.manage@company')->name('support.tickets.messages.store');
+    Route::post('/support/tickets/{ticket}/status', [SupportTicketController::class, 'changeStatus'])->middleware('permission:support.manage@company')->name('support.tickets.status.store');
+    Route::post('/support/tickets/{ticket}/assign', [SupportTicketController::class, 'assign'])->middleware('permission:support.manage@company')->name('support.tickets.assign.store');
+    Route::post('/support/tickets/{ticket}/priority', [SupportTicketController::class, 'setPriority'])->middleware('permission:support.manage@company')->name('support.tickets.priority.store');
+
+    Route::get('/support/automation', [AutomationRuleController::class, 'index'])->middleware('permission:automation.manage')->name('support.automation.index');
+    Route::post('/support/automation', [AutomationRuleController::class, 'store'])->middleware('permission:automation.manage@company')->name('support.automation.store');
+    Route::patch('/support/automation/{rule}', [AutomationRuleController::class, 'update'])->middleware('permission:automation.manage@company')->name('support.automation.update');
+    Route::post('/support/automation/{rule}/toggle', [AutomationRuleController::class, 'toggle'])->middleware('permission:automation.manage@company')->name('support.automation.toggle');
+
+    Route::get('/marketing/campaigns', [MarketingCampaignController::class, 'index'])->middleware('permission:marketing.view')->name('marketing.campaigns.index');
+    Route::post('/marketing/campaigns', [MarketingCampaignController::class, 'store'])->middleware('permission:marketing.manage@company')->name('marketing.campaigns.store');
+    Route::get('/marketing/campaigns/{campaign}', [MarketingCampaignController::class, 'show'])->middleware('permission:marketing.view')->name('marketing.campaigns.show');
+    Route::patch('/marketing/campaigns/{campaign}', [MarketingCampaignController::class, 'update'])->middleware('permission:marketing.manage@company')->name('marketing.campaigns.update');
+    Route::post('/marketing/campaigns/{campaign}/prepare', [MarketingCampaignController::class, 'prepare'])->middleware('permission:marketing.manage@company')->name('marketing.campaigns.prepare');
+    Route::post('/marketing/campaigns/{campaign}/cancel', [MarketingCampaignController::class, 'cancel'])->middleware('permission:marketing.manage@company')->name('marketing.campaigns.cancel');
+
     /* ---------- финансы (E3) ---------- */
     Route::get('/finance/accounts', [FinAccountController::class, 'index'])->middleware('permission:finance.view')->name('finance.accounts.index');
     Route::post('/finance/accounts', [FinAccountController::class, 'store'])->middleware('permission:finance.manage@company')->name('finance.accounts.store');
@@ -329,6 +398,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/bi/dashboards/{dashboard}/widgets/{widget}', [BiDashboardController::class, 'destroyWidget'])->middleware('permission:bi.manage@company')->name('bi.widgets.destroy');
     Route::post('/bi/dashboards/{dashboard}/chat', [BiDashboardController::class, 'chat'])->middleware(['permission:bi.manage@company', 'throttle:15,1,bi.chat'])->name('bi.dashboards.chat');
     Route::post('/bi/dashboards/{dashboard}/chat/{message}/undo', [BiDashboardController::class, 'undoChat'])->middleware(['permission:bi.manage@company', 'throttle:15,1,bi.chat.undo'])->name('bi.chat.undo');
+    Route::post('/bi/dashboards/{dashboard}/chat/{message}/approve', [BiDashboardController::class, 'approveChat'])->middleware(['permission:bi.manage@company', 'throttle:15,1,bi.chat.approve'])->name('bi.chat.approve');
     Route::post('/bi/chat/messages/{message}/rating', [BiDashboardController::class, 'rateChat'])->middleware(['permission:bi.view', 'throttle:30,1,bi.chat.rate'])->name('bi.chat.rating');
 
     /* ---------- документы и подписи ---------- */
@@ -380,6 +450,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/biometrics/profiles', [BiometricController::class, 'enroll'])->middleware('permission:biometry.enroll')->name('biometrics.profile.enroll');
     Route::post('/biometrics/profiles/{profile}/disable', [BiometricController::class, 'disableProfile'])->middleware('permission:biometry.profiles.manage')->name('biometrics.profile.disable');
     Route::post('/biometrics/profiles/{profile}/delete', [BiometricController::class, 'deleteProfile'])->middleware('permission:biometry.profiles.manage')->name('biometrics.profile.delete');
+    Route::post('/biometrics/consent/{employee}', [BiometricController::class, 'consentGrant'])->middleware('permission:biometry.privacy.manage')->name('biometrics.consent.grant');
+    Route::post('/biometrics/consent/{employee}/revoke', [BiometricController::class, 'consentRevoke'])->middleware('permission:biometry.privacy.manage')->name('biometrics.consent.revoke');
+    Route::get('/biometrics/consent/{employee}/print', [BiometricController::class, 'consentPrint'])->middleware('permission:biometry.privacy.manage')->name('biometrics.consent.print');
 
     /* ---------- аналитика, отчёты, аудит, настройки, поиск ---------- */
     Route::get('/analytics', [AnalyticsController::class, 'index'])->middleware('permission:analytics.view')->name('analytics.index');
@@ -542,5 +615,12 @@ Route::middleware('auth')->group(function () {
 
     /* ---------- уведомления ---------- */
     Route::get('/notifications', [NotificationController::class, 'index'])->middleware('permission:attendance.view')->name('notifications.index');
+    Route::get('/notifications/preferences', [NotificationController::class, 'preferences'])->name('notifications.preferences');
+    Route::put('/notifications/preferences', [NotificationController::class, 'updatePreferences'])->name('notifications.preferences.update');
     Route::put('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->middleware('permission:attendance.view')->name('notifications.read');
 });
+
+// P2: точечные модули живут в отдельных файлах, чтобы не раздувать этот роутер.
+require __DIR__.'/pwa.php';
+require __DIR__.'/lms_interop.php';
+require __DIR__.'/audit.php';

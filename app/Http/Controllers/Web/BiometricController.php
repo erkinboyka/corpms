@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Biometric\Services\BiometricConsentService;
 use App\Domains\Biometric\Services\BiometricService;
 use App\Http\Controllers\Controller;
+use App\Models\BiometricConsent;
 use App\Models\BiometricDevice;
 use App\Models\BiometricEnrollment;
 use App\Models\BiometricEvent;
@@ -32,6 +34,7 @@ class BiometricController extends Controller
 {
     public function __construct(
         protected BiometricService $biometrics,
+        protected BiometricConsentService $consents,
         protected SettingsService $settings,
         protected AuditService $audit,
     ) {}
@@ -99,6 +102,14 @@ class BiometricController extends Controller
             'offlineAfter' => $offlineAfter,
             'canManage' => auth()->user() instanceof User && app(PermissionService::class)->check(auth()->user(), 'biometry.devices.manage'),
             'canEnroll' => auth()->user() instanceof User && app(PermissionService::class)->check(auth()->user(), 'biometry.enroll'),
+            // P0-4: карта действующих согласий для списка сотрудников
+            'activeConsents' => BiometricConsent::query()
+                ->where('company_id', $companyId)
+                ->active()
+                ->get()
+                ->keyBy('employee_id'),
+            'consentPolicyVersion' => $this->consents->policyVersion(),
+            'canManageConsent' => auth()->user() instanceof User && app(PermissionService::class)->check(auth()->user(), 'biometry.privacy.manage'),
         ]);
     }
 
@@ -191,6 +202,9 @@ class BiometricController extends Controller
         TenantGuard::ensureEmployee($employee, $me, __('Сотрудник принадлежит другой компании'));
         TenantGuard::ensureCompany((int) $device->company_id, $me, __('Устройство принадлежит другой компании'));
 
+        // P0-4: биометрию нельзя записывать без действующего согласия
+        $this->consents->assertActive($employee);
+
         // фиксируем enrollment-акт (журнал устройства)
         BiometricEnrollment::create([
             'device_id' => $device->id,
@@ -242,6 +256,79 @@ class BiometricController extends Controller
         ]);
 
         return back()->with('status', __('Профиль удалён'));
+    }
+
+    /* -------------------- согласие на биометрию (P0-4) -------------------- */
+
+    /** Зафиксировать согласие по текущей версии политики. */
+    public function consentGrant(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = auth()->user();
+        \assert($user instanceof User);
+        $me = app(PermissionService::class)->employee($user);
+        if ($me === null) {
+            abort(403, __('Нет карточки сотрудника'));
+        }
+        TenantGuard::ensureEmployee($employee, $me, __('Сотрудник принадлежит другой компании'));
+
+        $validated = $request->validate([
+            'consent_confirmed' => ['required', 'accepted'],
+            'evidence_ref' => ['nullable', 'string', 'max:255'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $consent = $this->consents->grant(
+            $employee,
+            $user,
+            'admin',
+            $validated['evidence_ref'] ?? null,
+            $validated['note'] ?? null,
+        );
+
+        return back()->with('status', __('Согласие зафиксировано, версия политики: ').$consent->policy_version);
+    }
+
+    /** Отозвать согласие: профиль автоматически деактивируется. */
+    public function consentRevoke(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = auth()->user();
+        \assert($user instanceof User);
+        $me = app(PermissionService::class)->employee($user);
+        if ($me === null) {
+            abort(403, __('Нет карточки сотрудника'));
+        }
+        TenantGuard::ensureEmployee($employee, $me, __('Сотрудник принадлежит другой компании'));
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $count = $this->consents->revoke($employee, $user, $validated['reason'] ?? null);
+
+        return back()->with('status', $count > 0
+            ? __('Согласие отозвано, биометрический профиль деактивирован')
+            : __('Действующего согласия нет'));
+    }
+
+    /** Печатная форма согласия для подписи (в т.ч. ПЭП). */
+    public function consentPrint(Employee $employee): View
+    {
+        $user = auth()->user();
+        \assert($user instanceof User);
+        $me = app(PermissionService::class)->employee($user);
+        if ($me === null) {
+            abort(403, __('Нет карточки сотрудника'));
+        }
+        TenantGuard::ensureEmployee($employee, $me, __('Сотрудник принадлежит другой компании'));
+
+        return view('biometrics.consent', [
+            'employee' => $employee,
+            'company' => $employee->company,
+            'policyVersion' => $this->consents->policyVersion(),
+            'activeConsent' => $this->consents->activeFor($employee),
+            'retentionDays' => (int) $this->settings->get('corpms.biometric.image_retention_days', 30),
+            'issuedAt' => now(),
+        ]);
     }
 
     /* -------------------- журнал биособытий (п.72 ТЗ) -------------------- */

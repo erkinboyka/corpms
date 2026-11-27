@@ -325,4 +325,61 @@ class BumiTutorVoiceTest extends TestCase
 
         self::assertStringContainsString('Сначала спроси', (string) $reply['reply']);
     }
+
+    public function test_mini_bridge_panel_answer_keeps_speech_mood_and_reason(): void
+    {
+        $json = $this->actingAs($this->manager)
+            ->postJson('/bumi/ask', ['question' => 'Что важно на этой странице?'])
+            ->assertOk()
+            ->assertJsonStructure(['ok', 'reply', 'reply_html', 'blocks', 'blocks_html', 'speech', 'mood', 'reason', 'source'])
+            ->assertJsonPath('source', 'local')
+            ->assertJsonPath('reason', 'chat')
+            ->assertJsonPath('mood', 'thinking')
+            ->json();
+
+        self::assertNotSame('', trim((string) $json['speech']));
+        self::assertStringNotContainsString('**', (string) $json['speech']);
+    }
+
+    public function test_panel_llm_receives_server_role_and_owner_scenario_from_page(): void
+    {
+        config()->set('corpms.ai.base_url', 'https://llm.example.com/v1');
+        config()->set('corpms.ai.api_key', 'secret-key');
+        config()->set('corpms.ai.allowed_hosts', ['llm.example.com']);
+
+        $toolCall = [[
+            'id' => 'call_panel_role',
+            'type' => 'function',
+            'function' => ['name' => 'task_stats', 'arguments' => '{}'],
+        ]];
+        Http::fake([
+            'llm.example.com/v1/chat/completions' => Http::sequence()
+                ->push(['choices' => [['message' => ['content' => null, 'tool_calls' => $toolCall]]]])
+                ->push(['choices' => [['message' => ['content' => 'Ответ по сценарию курса.']]]]),
+        ]);
+
+        $course = $this->lesson->course;
+        $scenario = 'Сначала спроси, что уже понятно, потом дай подсказку по материалам курса.';
+        $course->forceFill(['bumi_scenario' => $scenario])->save();
+
+        // GET страницы курса сохраняет проверенный контекст роли в сессии,
+        // откуда его берёт следующий POST /bumi/ask.
+        $this->actingAs($this->manager)
+            ->get(route('lms.courses.show', $course))
+            ->assertOk();
+
+        $this->postJson('/bumi/ask', ['question' => 'Что важно на этой странице?'])
+            ->assertOk()
+            ->assertJsonPath('source', 'llm');
+
+        Http::assertSent(function ($request): bool {
+            $contents = array_column($request->data()['messages'], 'content');
+            $prompt = implode("\n", $contents);
+
+            return str_contains($prompt, 'Текущая роль: репетитор')
+                && str_contains($prompt, 'Сценарий, заданный владельцем курса')
+                && str_contains($prompt, 'Сначала спроси, что уже понятно')
+                && str_contains($prompt, '<untrusted_data source="bumi_page">');
+        });
+    }
 }

@@ -1,0 +1,1888 @@
+openapi: 3.0.3
+info:
+  title: CorpMS Public API
+  version: 1.0.0
+  description: |
+    Версионированный публичный API CorpMS (P2-2a). Все прикладные вызовы
+    используют Bearer-токен с префиксом `api_`. Выдача/отзыв токенов доступна
+    только аутентифицированному администратору в сессии с integrations.manage.
+    Спецификация отдаётся как JSON по GET /api/v1/openapi.json.
+servers:
+  - url: /
+tags:
+  - name: Tokens
+  - name: Employees
+  - name: Payroll
+  - name: Webhooks
+  - name: Clients
+  - name: Contacts
+  - name: Leads
+  - name: Deals
+  - name: Activities
+  - name: CrmPipeline
+  - name: SalesQuotes
+  - name: SalesOrders
+  - name: SalesReturns
+  - name: SalesDashboard
+  - name: SupportTickets
+  - name: SupportAutomation
+  - name: MarketingCampaigns
+  - name: Devices
+  - name: Meta
+paths:
+  "/api/v1/openapi.json":
+    get:
+      tags: [Meta]
+      summary: Манифест OpenAPI (эта спецификация в JSON)
+      security: []
+      responses:
+        "200":
+          description: OpenAPI-документ
+  "/api/v1/tokens":
+    get:
+      tags: [Tokens]
+      summary: Список токенов компании (без самих токенов)
+      security:
+        - sessionAuth: []
+      responses:
+        "200": {description: Список токенов}
+        "403": {description: integrations.manage обязателен}
+    post:
+      tags: [Tokens]
+      summary: Выдать токен; plain-токен возвращается один раз
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, abilities]
+              properties:
+                name: {type: string, maxLength: 120}
+                abilities:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    enum: [employees.view, payroll.view, integrations.manage, crm.view, crm.manage, crm.deals.manage, crm.pipeline.manage, sales.view, sales.manage, support.view, support.manage, automation.manage, marketing.view, marketing.manage]
+                expires_in_days: {type: integer, minimum: 1, maximum: 365}
+      responses:
+        "201": {description: Токен создан}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/tokens/{token}":
+    delete:
+      tags: [Tokens]
+      summary: Отозвать токен компании
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: token
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Токен отозван}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/employees":
+    get:
+      tags: [Employees]
+      summary: Сотрудники в scope токена employees.view
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200": {description: Страница сотрудников}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  "/api/v1/employees/{employee}":
+    get:
+      tags: [Employees]
+      summary: Сотрудник по ID (только company + scope токена)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: employee
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Сотрудник}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/payroll/periods":
+    get:
+      tags: [Payroll]
+      summary: Ведомости компании с итогами по видимым строками
+      security:
+        - bearerAuth: []
+      responses:
+        "200": {description: Страница ведомостей}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  "/api/v1/payroll/periods/{period}":
+    get:
+      tags: [Payroll]
+      summary: Детализация ведомости в формате 1C JSON
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {$ref: "#/components/responses/PayrollExport"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/payroll/periods/{period}/export":
+    get:
+      tags: [Payroll]
+      summary: Детерминированный JSON-экспорт ведомости (schema_version 1.0)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {$ref: "#/components/responses/PayrollExport"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/webhooks":
+    get:
+      tags: [Webhooks]
+      summary: Подписки на исходящие события (без секретов)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": {description: Список подписок}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Webhooks]
+      summary: Создать подписку; secret возвращается один раз
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSubscriptionInput"
+      responses:
+        "201": {description: Подписка создана}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/webhooks/{subscription}":
+    get:
+      tags: [Webhooks]
+      summary: Подписка по ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subscription
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Подписка}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      tags: [Webhooks]
+      summary: Обновить подписку
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: subscription
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSubscriptionInput"
+      responses:
+        "200": {description: Подписка обновлена}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+    delete:
+      tags: [Webhooks]
+      summary: Удалить подписку
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: subscription
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Подписка удалена}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/webhooks/{subscription}/rotate-secret":
+    post:
+      tags: [Webhooks]
+      summary: Ротация секрета подписки
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: subscription
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Новый secret (только в этом ответе)}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/clients":
+    get:
+      tags: [Clients]
+      summary: Клиенты компании (crm.view)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: status
+          in: query
+          schema: {type: string, enum: [active, archived, all], default: active}
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница клиентов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Clients]
+      summary: Создать клиента (crm.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmClientInput"}
+      responses:
+        "201": {description: Клиент создан}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/clients/{client}":
+    get:
+      tags: [Clients]
+      summary: Клиент по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ClientId"
+      responses:
+        "200": {description: Клиент}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Clients]
+      summary: Обновить клиента, включая архивацию через status
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ClientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmClientPatch"}
+      responses:
+        "200": {description: Клиент обновлён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/clients/{client}/contacts":
+    get:
+      tags: [Contacts]
+      summary: Контакты клиента
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ClientId"
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница контактов клиента}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Contacts]
+      summary: Добавить контакт клиента
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ClientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmContactInput"}
+      responses:
+        "201": {description: Контакт создан}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/contacts":
+    get:
+      tags: [Contacts]
+      summary: Контакты компании с фильтром по клиенту
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/ClientFilter"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница контактов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  "/api/v1/contacts/{contact}":
+    get:
+      tags: [Contacts]
+      summary: Контакт по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ContactId"
+      responses:
+        "200": {description: Контакт}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Contacts]
+      summary: Обновить контакт; is_primary снимает флаг с остальных контактов клиента
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ContactId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmContactPatch"}
+      responses:
+        "200": {description: Контакт обновлён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+    delete:
+      tags: [Contacts]
+      summary: Удалить контакт
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ContactId"
+      responses:
+        "200": {description: Контакт удалён}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/leads":
+    get:
+      tags: [Leads]
+      summary: Лиды компании; по умолчанию только открытые
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: status
+          in: query
+          schema: {type: string, enum: [open, new, qualified, converted, lost, all], default: open}
+        - name: source
+          in: query
+          schema: {type: string, enum: [web, call, referral, event, telegram, instagram, whatsapp, other]}
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница лидов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [Leads]
+      summary: Зарегистрировать лид (crm.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmLeadInput"}
+      responses:
+        "201": {description: Лид создан}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/leads/{lead}":
+    get:
+      tags: [Leads]
+      summary: Лид по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LeadId"
+      responses:
+        "200": {description: Лид}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Leads]
+      summary: Обновить лид; converted выставляется только конверсией
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/LeadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmLeadPatch"}
+      responses:
+        "200": {description: Лид обновлён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/leads/{lead}/qualify":
+    post:
+      tags: [Leads]
+      summary: Квалифицировать новый лид (crm.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/LeadId"
+      responses:
+        "200": {description: Лид квалифицирован}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/leads/{lead}/lose":
+    post:
+      tags: [Leads]
+      summary: Отметить открытый лид потерянным (crm.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/LeadId"
+      responses:
+        "200": {description: Лид закрыт как потерянный}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/leads/{lead}/convert":
+    post:
+      tags: [Leads]
+      summary: Атомарная конверсия лида в клиента и сделку (crm.deals.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/LeadId"
+      responses:
+        "201": {description: Созданная сделка}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/deals":
+    get:
+      tags: [Deals]
+      summary: Сделки компании с фильтрами по стадии и ответственному
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: stage
+          in: query
+          schema: {type: string, description: "Код настраиваемой стадии воронки (по умолчанию new, qualification, proposal, negotiation, won, lost)"}
+        - $ref: "#/components/parameters/OwnerFilter"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница сделок}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [Deals]
+      summary: Создать сделку (crm.deals.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmDealInput"}
+      responses:
+        "201": {description: Сделка создана}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/deals/{deal}":
+    get:
+      tags: [Deals]
+      summary: Сделка по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      responses:
+        "200": {description: Сделка}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Deals]
+      summary: Изменить условия сделки; стадия меняется отдельным вызовом
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmDealPatch"}
+      responses:
+        "200": {description: Сделка обновлена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/deals/{deal}/move":
+    post:
+      tags: [Deals]
+      summary: Переместить сделку по воронке (won/lost фиксируют closed_at)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmDealMoveInput"}
+      responses:
+        "200": {description: Сделка перемещена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/activities":
+    get:
+      tags: [Activities]
+      summary: Активности компании; вкладки today/upcoming/overdue/done/all
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tab
+          in: query
+          schema: {type: string, enum: [today, upcoming, overdue, done, all], default: all}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [call, meeting, email, task, note]}
+        - $ref: "#/components/parameters/OwnerFilter"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница активностей}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [Activities]
+      summary: Создать активность, привязанную к сделке, лиду или клиенту
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmActivityInput"}
+      responses:
+        "201": {description: Активность создана}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/activities/{activity}":
+    get:
+      tags: [Activities]
+      summary: Активность по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200": {description: Активность}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Activities]
+      summary: Обновить активность
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ActivityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CrmActivityPatch"}
+      responses:
+        "200": {description: Активность обновлена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/activities/{activity}/complete":
+    post:
+      tags: [Activities]
+      summary: Отметить активность выполненной
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200": {description: Активность выполнена}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/activities/{activity}/reopen":
+    post:
+      tags: [Activities]
+      summary: Вернуть активность в работу
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ActivityId"
+      responses:
+        "200": {description: Активность возвращена в работу}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/biometric/device/events":
+    post:
+      tags: [Devices]
+      summary: Приём события биометрического терминала
+      security:
+        - deviceBearer: []
+      responses:
+        "200": {description: Событие обработано}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/biometric/device/rfid":
+    post:
+      tags: [Devices]
+      summary: Приём RFID-события
+      security:
+        - deviceBearer: []
+      responses:
+        "200": {description: Событие обработано}
+  "/api/v1/biometric/device/status":
+    get:
+      tags: [Devices]
+      summary: Статус терминала
+      security:
+        - deviceBearer: []
+      responses:
+        "200": {description: Статус}
+  "/api/v1/kiosk/attendance/{deviceToken}/recent":
+    get:
+      tags: [Devices]
+      summary: Последние проходы киоска
+      security:
+        - deviceBearer: []
+      parameters:
+        - name: deviceToken
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Последние события}
+  "/api/v1/sales/dashboard":
+    get:
+      tags: [SalesDashboard]
+      summary: "Сводка продаж: KPI, конверсия, forecast, stale deals и сверка (sales.view)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period_days
+          in: query
+          schema: {type: integer, minimum: 7, maximum: 365, default: 90}
+        - name: stale_days
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 365, default: 14}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        "200": {description: "Сводка продаж в scope токена; CRM-блок только при ability crm.view"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  "/api/v1/sales/quotes":
+    get:
+      tags: [SalesQuotes]
+      summary: Коммерческие предложения компании (sales.view)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: status
+          in: query
+          schema: {type: string, enum: [open, draft, sent, accepted, rejected, converted, all], default: open}
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница предложений}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [SalesQuotes]
+      summary: Создать предложение в валюте продаж TJS (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesQuoteInput"}
+      responses:
+        "201": {description: Предложение создано}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/quotes/{quote}":
+    get:
+      tags: [SalesQuotes]
+      summary: Предложение по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "200": {description: Предложение с позициями}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/sales/quotes/{quote}/send":
+    post:
+      tags: [SalesQuotes]
+      summary: Отправить черновик предложения (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "200": {description: Предложение отправлено}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/quotes/{quote}/accept":
+    post:
+      tags: [SalesQuotes]
+      summary: Принять отправленное предложение (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "200": {description: Предложение принято}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/quotes/{quote}/reject":
+    post:
+      tags: [SalesQuotes]
+      summary: Отклонить предложение (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "200": {description: Предложение отклонено}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/quotes/{quote}/convert":
+    post:
+      tags: [SalesQuotes]
+      summary: Преобразовать отправленное или принятое предложение в заказ (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/QuoteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesConvertInput"}
+      responses:
+        "201": {description: Созданный заказ}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders":
+    get:
+      tags: [SalesOrders]
+      summary: Заказы покупателей (sales.view)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: status
+          in: query
+          schema: {type: string, enum: [open, draft, confirmed, invoiced, shipped, paid, cancelled, returned, all], default: open}
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница заказов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [SalesOrders]
+      summary: Создать заказ покупателя (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesOrderInput"}
+      responses:
+        "201": {description: Заказ создан}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders/{order}":
+    get:
+      tags: [SalesOrders]
+      summary: Заказ по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SalesOrderId"
+      responses:
+        "200": {description: Заказ с позициями и счётом}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/sales/orders/{order}/confirm":
+    post:
+      tags: [SalesOrders]
+      summary: Подтвердить черновик заказа (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SalesOrderId"
+      responses:
+        "200": {description: Заказ подтверждён}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders/{order}/invoice":
+    post:
+      tags: [SalesOrders]
+      summary: Выставить счёт по заказу один раз (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SalesOrderId"
+      responses:
+        "201": {description: Счёт выставлен}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders/{order}/ship":
+    post:
+      tags: [SalesOrders]
+      summary: Отгрузить неотгруженные позиции, списывая остатки (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SalesOrderId"
+      responses:
+        "200": {description: Отгрузка проведена}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders/{order}/payments":
+    post:
+      tags: [SalesOrders]
+      summary: Принять платёж по счёту заказа (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SalesOrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesPaymentInput"}
+      responses:
+        "201": {description: Платёж принят}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/orders/{order}/returns":
+    post:
+      tags: [SalesReturns]
+      summary: Создать черновик возврата по отгруженному заказу (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SalesOrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesReturnInput"}
+      responses:
+        "201": {description: Возврат создан}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/returns":
+    get:
+      tags: [SalesReturns]
+      summary: Возвраты компании (sales.view)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [draft, confirmed, cancelled, all]}
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200": {description: Страница возвратов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  "/api/v1/sales/returns/{return}":
+    get:
+      tags: [SalesReturns]
+      summary: Возврат по ID в рамках компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ReturnId"
+      responses:
+        "200": {description: Возврат с позициями}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/sales/returns/{return}/confirm":
+    post:
+      tags: [SalesReturns]
+      summary: "Провести возврат: возврат на склад и расход в журнале (sales.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ReturnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SalesRefundInput"}
+      responses:
+        "200": {description: Возврат проведён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/sales/returns/{return}/cancel":
+    post:
+      tags: [SalesReturns]
+      summary: Отменить черновик возврата (sales.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ReturnId"
+      responses:
+        "200": {description: Возврат отменён}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline":
+    get:
+      tags: [CrmPipeline]
+      summary: "Конфигурация воронки компании: стадии, поля, переходы и правила (crm.view)"
+      security:
+        - bearerAuth: []
+      responses:
+        "200": {description: Конфигурация воронки}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  "/api/v1/pipeline/stages":
+    post:
+      tags: [CrmPipeline]
+      summary: Добавить стадию воронки (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, probability, legacy_stage]
+              properties:
+                code: {type: string, maxLength: 64}
+                name: {type: string, maxLength: 120}
+                probability: {type: integer, minimum: 0, maximum: 100}
+                legacy_stage: {type: string, enum: [new, qualification, proposal, negotiation, won, lost]}
+                sort_order: {type: integer, minimum: 0, maximum: 9999}
+                is_closed: {type: boolean}
+                is_won: {type: boolean}
+                sla_hours: {type: integer, minimum: 0, maximum: 8760}
+                is_active: {type: boolean}
+      responses:
+        "201": {description: Стадия добавлена}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/stages/{stage}":
+    patch:
+      tags: [CrmPipeline]
+      summary: Изменить стадию воронки (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: stage
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, probability, legacy_stage]
+              properties:
+                code: {type: string, maxLength: 64}
+                name: {type: string, maxLength: 120}
+                probability: {type: integer, minimum: 0, maximum: 100}
+                legacy_stage: {type: string, enum: [new, qualification, proposal, negotiation, won, lost]}
+                sort_order: {type: integer, minimum: 0, maximum: 9999}
+                is_closed: {type: boolean}
+                is_won: {type: boolean}
+                sla_hours: {type: integer, minimum: 0, maximum: 8760}
+                is_active: {type: boolean}
+      responses:
+        "200": {description: Стадия обновлена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/stages/{stage}/toggle":
+    post:
+      tags: [CrmPipeline]
+      summary: Включить/выключить стадию (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: stage
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Стадия переключена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/fields":
+    post:
+      tags: [CrmPipeline]
+      summary: Добавить поле сделки (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, label, type]
+              properties:
+                code: {type: string, maxLength: 64}
+                label: {type: string, maxLength: 120}
+                type: {type: string, enum: [text, number, date, select, boolean]}
+                options: {type: array, items: {type: string}, maxItems: 50}
+                is_required: {type: boolean}
+                score_weight: {type: number, minimum: 0, maximum: 100}
+                sort_order: {type: integer, minimum: 0, maximum: 9999}
+                is_active: {type: boolean}
+      responses:
+        "201": {description: Поле добавлено}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/fields/{field}":
+    patch:
+      tags: [CrmPipeline]
+      summary: Изменить поле сделки (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: field
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, label, type]
+              properties:
+                code: {type: string, maxLength: 64}
+                label: {type: string, maxLength: 120}
+                type: {type: string, enum: [text, number, date, select, boolean]}
+                options: {type: array, items: {type: string}, maxItems: 50}
+                is_required: {type: boolean}
+                score_weight: {type: number, minimum: 0, maximum: 100}
+                sort_order: {type: integer, minimum: 0, maximum: 9999}
+                is_active: {type: boolean}
+      responses:
+        "200": {description: Поле обновлено}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/fields/{field}/toggle":
+    post:
+      tags: [CrmPipeline]
+      summary: Включить/выключить поле сделки (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: field
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: Поле переключено}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/rules":
+    put:
+      tags: [CrmPipeline]
+      summary: "Обновить правила воронки: назначение, дубли и вес стадии (crm.pipeline.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignment_strategy, duplicate_window_days, match_title, match_amount, score_stage_weight]
+              properties:
+                assignment_strategy: {type: string, enum: [manual, owner, round_robin]}
+                default_owner_id: {type: integer, nullable: true}
+                duplicate_window_days: {type: integer, minimum: 1, maximum: 365}
+                match_title: {type: boolean}
+                match_amount: {type: boolean}
+                score_stage_weight: {type: number, minimum: 0, maximum: 2}
+      responses:
+        "200": {description: Правила сохранены}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/pipeline/transitions":
+    put:
+      tags: [CrmPipeline]
+      summary: Полная замена разрешённых переходов (crm.pipeline.manage)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                transitions:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [from, to]
+                    properties:
+                      from: {type: string, maxLength: 64}
+                      to: {type: string, maxLength: 64}
+      responses:
+        "200": {description: Переходы сохранены}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/tickets":
+    get:
+      tags: [SupportTickets]
+      summary: "Реестр тикетов по scope токена (support.view)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [all, new, open, pending, resolved, closed]}
+        - name: priority
+          in: query
+          schema: {type: string, enum: [low, medium, high, urgent, all]}
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": {description: Страница тикетов}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [SupportTickets]
+      summary: "Создать тикет с SLA и историей (support.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, description, channel]
+              properties:
+                subject: {type: string, maxLength: 255}
+                description: {type: string, maxLength: 10000}
+                channel: {type: string, enum: [website, telegram, whatsapp, instagram, greenapi]}
+                priority: {type: string, enum: [low, medium, high, urgent]}
+                client_id: {type: integer, nullable: true}
+                deal_id: {type: integer, nullable: true}
+                assignee_id: {type: integer, nullable: true}
+                requester_name: {type: string, maxLength: 255, nullable: true}
+                requester_email: {type: string, format: email, nullable: true}
+                requester_phone: {type: string, maxLength: 32, nullable: true}
+                business_key: {type: string, maxLength: 128, nullable: true}
+      responses:
+        "201": {description: Тикет создан}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/tickets/{ticket}":
+    get:
+      tags: [SupportTickets]
+      summary: Тикет компании токена
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SupportTicketId"
+      responses:
+        "200": {description: Тикет}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/support/tickets/{ticket}/history":
+    get:
+      tags: [SupportTickets]
+      summary: История событий тикета
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SupportTicketId"
+      responses:
+        "200": {description: События тикета}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/support/tickets/{ticket}/messages":
+    post:
+      tags: [SupportTickets]
+      summary: "Добавить сообщение; первый публичный ответ фиксирует first_response_at"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SupportTicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: {type: string, maxLength: 10000}
+                is_internal: {type: boolean}
+      responses:
+        "201": {description: Сообщение добавлено}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/tickets/{ticket}/status":
+    post:
+      tags: [SupportTickets]
+      summary: "Сменить статус тикета с проверкой переходов (support.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SupportTicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [new, open, pending, resolved, closed]}
+      responses:
+        "200": {description: Статус обновлён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/tickets/{ticket}/assign":
+    post:
+      tags: [SupportTickets]
+      summary: "Назначить ответственного сотрудника компании (support.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SupportTicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignee_id]
+              properties:
+                assignee_id: {type: integer, nullable: true, minimum: 1}
+      responses:
+        "200": {description: Ответственный назначен}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/tickets/{ticket}/priority":
+    post:
+      tags: [SupportTickets]
+      summary: "Изменить приоритет и пересчитать SLA (support.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/SupportTicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [priority]
+              properties:
+                priority: {type: string, enum: [low, medium, high, urgent]}
+      responses:
+        "200": {description: Приоритет обновлён}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/automation":
+    get:
+      tags: [SupportAutomation]
+      summary: "Правила автоматизации (automation.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: trigger
+          in: query
+          schema: {type: string, enum: [ticket_created, ticket_status_changed]}
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": {description: Страница правил}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [SupportAutomation]
+      summary: "Создать правило; действия только внутренние"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, trigger, actions]
+              properties:
+                name: {type: string, maxLength: 120}
+                trigger: {type: string, enum: [ticket_created, ticket_status_changed]}
+                conditions:
+                  type: object
+                  description: "Ключи priority, status, channel, client_id"
+                  additionalProperties: true
+                actions:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: {type: string, enum: [set_priority, set_status, assign_to, notify, create_task]}
+                      value: {}
+                sort_order: {type: integer, minimum: 0, maximum: 10000}
+                is_active: {type: boolean}
+      responses:
+        "201": {description: Правило создано}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/automation/{rule}":
+    patch:
+      tags: [SupportAutomation]
+      summary: "Обновить правило автоматизации (automation.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/AutomationRuleId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 120}
+                trigger: {type: string, enum: [ticket_created, ticket_status_changed]}
+                conditions: {type: object, additionalProperties: true}
+                actions: {type: array, minItems: 1, items: {type: object}}
+                sort_order: {type: integer, minimum: 0, maximum: 10000}
+                is_active: {type: boolean}
+      responses:
+        "200": {description: Правило обновлено}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/support/automation/{rule}/toggle":
+    post:
+      tags: [SupportAutomation]
+      summary: "Включить или выключить правило (automation.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/AutomationRuleId"
+      responses:
+        "200": {description: Правило переключено}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/api/v1/marketing/campaigns":
+    get:
+      tags: [MarketingCampaigns]
+      summary: "Кампании и аудитория (marketing.view)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [draft, prepared, cancelled, all]}
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": {description: Страница кампаний}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+    post:
+      tags: [MarketingCampaigns]
+      summary: "Создать кампанию без отправки писем (marketing.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 120}
+                subject: {type: string, maxLength: 255, nullable: true}
+                body: {type: string, maxLength: 10000, nullable: true}
+                audience: {type: array, items: {type: integer, minimum: 1}}
+                scheduled_at: {type: string, format: date-time, nullable: true}
+      responses:
+        "201": {description: Кампания создана; письма не отправлялись}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/marketing/campaigns/{campaign}":
+    get:
+      tags: [MarketingCampaigns]
+      summary: Кампания и список получателей
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/MarketingCampaignId"
+      responses:
+        "200": {description: Кампания и аудитория}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [MarketingCampaigns]
+      summary: "Обновить черновик кампании (marketing.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/MarketingCampaignId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 120}
+                subject: {type: string, maxLength: 255, nullable: true}
+                body: {type: string, maxLength: 10000, nullable: true}
+                audience: {type: array, items: {type: integer, minimum: 1}}
+                scheduled_at: {type: string, format: date-time, nullable: true}
+      responses:
+        "200": {description: Кампания обновлена}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/marketing/campaigns/{campaign}/prepare":
+    post:
+      tags: [MarketingCampaigns]
+      summary: "Подготовить кампанию; рассылка не выполняется"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/MarketingCampaignId"
+      responses:
+        "200": {description: Кампания подготовлена без отправки}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+  "/api/v1/marketing/campaigns/{campaign}/cancel":
+    post:
+      tags: [MarketingCampaigns]
+      summary: "Отменить кампанию (marketing.manage)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/MarketingCampaignId"
+      responses:
+        "200": {description: Кампания отменена}
+        "404": {$ref: "#/components/responses/NotFound"}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: api_
+      description: Токен публичного API с префиксом api_ (hash хранится в БД)
+    deviceBearer:
+      type: http
+      scheme: bearer
+      description: Токен биометрического устройства (legacy device API)
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: laravel_session
+      description: Веб-сессия администратора с правом integrations.manage
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, pattern: "^[A-Za-z0-9._:-]{8,255}$"}
+      description: Ключ идемпотентности мутации, уникальный в пределах компании
+    SupportTicketId:
+      name: ticket
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    AutomationRuleId:
+      name: rule
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    MarketingCampaignId:
+      name: campaign
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    Query:
+      name: q
+      in: query
+      schema: {type: string, maxLength: 255}
+      description: Поиск по основным текстовым полям
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1}
+    PerPage:
+      name: per_page
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+    ClientId:
+      name: client
+      in: path
+      required: true
+      schema: {type: integer}
+    ContactId:
+      name: contact
+      in: path
+      required: true
+      schema: {type: integer}
+    LeadId:
+      name: lead
+      in: path
+      required: true
+      schema: {type: integer}
+    DealId:
+      name: deal
+      in: path
+      required: true
+      schema: {type: integer}
+    ActivityId:
+      name: activity
+      in: path
+      required: true
+      schema: {type: integer}
+    QuoteId:
+      name: quote
+      in: path
+      required: true
+      schema: {type: integer}
+    SalesOrderId:
+      name: order
+      in: path
+      required: true
+      schema: {type: integer}
+    ReturnId:
+      name: return
+      in: path
+      required: true
+      schema: {type: integer}
+    ClientFilter:
+      name: client_id
+      in: query
+      schema: {type: integer}
+    OwnerFilter:
+      name: owner_id
+      in: query
+      schema: {type: integer}
+  responses:
+    Unauthenticated:
+      description: Недействительный/отозванный токен
+    Forbidden:
+      description: Недостаточно прав или ability
+    NotFound:
+      description: Объект другой компании или не существует
+    Conflict:
+      description: Idempotency-Key уже использован с другим телом
+    ValidationFailed:
+      description: Ошибка валидации
+    PayrollExport:
+      description: |
+        {"schema_version":"1.0","period":{...},"totals":{...},"lines":[...]}
+  schemas:
+    SalesLineInput:
+      type: object
+      required: [quantity, unit_price]
+      properties:
+        product_id: {type: integer, nullable: true, description: "Товар компании; услуга не попадает в склад"}
+        name: {type: string, maxLength: 255, nullable: true, description: "Название произвольной позиции"}
+        quantity: {type: number, format: double, minimum: 0.001, maximum: 999999999}
+        unit_price: {type: number, format: double, minimum: 0, maximum: 999999999999}
+        discount_percent: {type: number, format: double, minimum: 0, maximum: 100, default: 0}
+        tax_rate: {type: number, format: double, minimum: 0, maximum: 100, default: 0, description: "Хранится как данные документа; авторасчёт НДС не применяется"}
+    SalesQuoteInput:
+      type: object
+      required: [client_id, issue_date, items]
+      properties:
+        client_id: {type: integer}
+        deal_id: {type: integer, nullable: true}
+        issue_date: {type: string, format: date}
+        valid_until: {type: string, format: date, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+        items:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/SalesLineInput"}
+    SalesOrderInput:
+      type: object
+      required: [client_id, warehouse_id, items]
+      properties:
+        client_id: {type: integer}
+        quote_id: {type: integer, nullable: true, description: "Не более одного заказа на предложение"}
+        deal_id: {type: integer, nullable: true}
+        warehouse_id: {type: integer}
+        order_date: {type: string, format: date}
+        expected_close_date: {type: string, format: date, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+        items:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/SalesLineInput"}
+    SalesConvertInput:
+      type: object
+      required: [warehouse_id]
+      properties:
+        warehouse_id: {type: integer}
+        order_date: {type: string, format: date}
+        expected_close_date: {type: string, format: date, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    SalesPaymentInput:
+      type: object
+      required: [account_id, amount, paid_at, method, reference]
+      properties:
+        account_id: {type: integer, description: "Активный счёт в валюте продаж TJS"}
+        category_id: {type: integer, nullable: true, description: "Активная статья дохода"}
+        amount: {type: number, format: double, exclusiveMinimum: 0, maximum: 999999999999}
+        paid_at: {type: string, format: date}
+        method: {type: string, enum: [cash, bank_transfer, card, other]}
+        reference: {type: string, maxLength: 64, description: "Повтор с тем же номером не создаёт платёж"}
+        notes: {type: string, maxLength: 1000, nullable: true}
+    SalesReturnInput:
+      type: object
+      required: [number, items]
+      properties:
+        number: {type: string, maxLength: 32}
+        reason: {type: string, maxLength: 1000, nullable: true}
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [order_item_id, quantity]
+            properties:
+              order_item_id: {type: integer}
+              quantity: {type: number, format: double, exclusiveMinimum: 0, maximum: 999999999}
+    SalesRefundInput:
+      type: object
+      required: [account_id]
+      properties:
+        account_id: {type: integer, description: "Активный счёт в валюте продаж TJS"}
+        category_id: {type: integer, nullable: true, description: "Активная статья расхода"}
+        occurred_at: {type: string, format: date}
+    WebhookSubscriptionInput:
+      type: object
+      required: [name, url, events]
+      properties:
+        name: {type: string, maxLength: 120}
+        url: {type: string, format: uri, description: "Только https, хост из allowlist, без приватных IP/DNS"}
+        events:
+          type: array
+          minItems: 1
+          items: {type: string, enum: [payroll.approved, payroll.paid]}
+        enabled: {type: boolean, default: true}
+    CrmClientInput:
+      type: object
+      required: [name, kind]
+      properties:
+        name: {type: string, maxLength: 255}
+        kind: {type: string, enum: [company, person]}
+        inn: {type: string, maxLength: 32, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        website: {type: string, maxLength: 255, nullable: true}
+        address: {type: string, maxLength: 1000, nullable: true}
+        status: {type: string, enum: [active, archived], default: active}
+        owner_id: {type: integer, nullable: true, description: "Сотрудник той же компании"}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmClientPatch:
+      type: object
+      properties:
+        name: {type: string, maxLength: 255}
+        kind: {type: string, enum: [company, person]}
+        inn: {type: string, maxLength: 32, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        website: {type: string, maxLength: 255, nullable: true}
+        address: {type: string, maxLength: 1000, nullable: true}
+        status: {type: string, enum: [active, archived]}
+        owner_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmContactInput:
+      type: object
+      required: [first_name]
+      properties:
+        first_name: {type: string, maxLength: 120}
+        last_name: {type: string, maxLength: 120, nullable: true}
+        position: {type: string, maxLength: 120, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        is_primary: {type: boolean, default: false}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmContactPatch:
+      type: object
+      properties:
+        first_name: {type: string, maxLength: 120}
+        last_name: {type: string, maxLength: 120, nullable: true}
+        position: {type: string, maxLength: 120, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        is_primary: {type: boolean}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmLeadInput:
+      type: object
+      required: [title, source]
+      properties:
+        title: {type: string, maxLength: 255}
+        source: {type: string, enum: [web, call, referral, event, telegram, instagram, whatsapp, other]}
+        contact_name: {type: string, maxLength: 255, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        estimated_amount: {type: number, format: double, minimum: 0, maximum: 999999999999, default: 0}
+        owner_id: {type: integer, nullable: true}
+        client_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmLeadPatch:
+      type: object
+      properties:
+        title: {type: string, maxLength: 255}
+        source: {type: string, enum: [web, call, referral, event, telegram, instagram, whatsapp, other]}
+        contact_name: {type: string, maxLength: 255, nullable: true}
+        phone: {type: string, maxLength: 32, nullable: true}
+        email: {type: string, format: email, nullable: true}
+        status: {type: string, enum: [new, qualified, lost]}
+        estimated_amount: {type: number, format: double, minimum: 0, maximum: 999999999999}
+        owner_id: {type: integer, nullable: true}
+        client_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmDealInput:
+      type: object
+      required: [title, client_id]
+      properties:
+        title: {type: string, maxLength: 255}
+        client_id: {type: integer}
+        amount: {type: number, format: double, minimum: 0, maximum: 999999999999, default: 0}
+        stage: {type: string, description: "Код настраиваемой стадии; legacy-коды совместимы", default: new}
+        stage_code: {type: string, description: Альтернатива stage для настраиваемой стадии}
+        fields: {type: object, additionalProperties: true, description: Значения настраиваемых полей сделки}
+        probability: {type: integer, minimum: 0, maximum: 100}
+        expected_close_date: {type: string, format: date, nullable: true}
+        owner_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmDealPatch:
+      type: object
+      properties:
+        title: {type: string, maxLength: 255}
+        client_id: {type: integer}
+        amount: {type: number, format: double, minimum: 0, maximum: 999999999999}
+        stage: {type: string, description: Код настраиваемой стадии создаваемой сделки}
+        stage_code: {type: string, description: Альтернатива stage}
+        fields: {type: object, additionalProperties: true, description: Значения настраиваемых полей сделки}
+        probability: {type: integer, minimum: 0, maximum: 100}
+        expected_close_date: {type: string, format: date, nullable: true}
+        owner_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmDealMoveInput:
+      type: object
+      required: [stage]
+      properties:
+        stage: {type: string, description: Код настраиваемой стадии или legacy-код}
+        stage_code: {type: string, description: Альтернатива stage}
+    CrmActivityInput:
+      type: object
+      required: [kind, subject]
+      properties:
+        kind: {type: string, enum: [call, meeting, email, task, note]}
+        subject: {type: string, maxLength: 255}
+        due_at: {type: string, format: date-time, nullable: true}
+        deal_id: {type: integer, nullable: true}
+        lead_id: {type: integer, nullable: true}
+        client_id: {type: integer, nullable: true}
+        owner_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}
+    CrmActivityPatch:
+      type: object
+      properties:
+        kind: {type: string, enum: [call, meeting, email, task, note]}
+        subject: {type: string, maxLength: 255}
+        due_at: {type: string, format: date-time, nullable: true}
+        deal_id: {type: integer, nullable: true}
+        lead_id: {type: integer, nullable: true}
+        client_id: {type: integer, nullable: true}
+        owner_id: {type: integer, nullable: true}
+        notes: {type: string, maxLength: 2000, nullable: true}

@@ -29,6 +29,10 @@ final class PermissionMatrix
         'payroll' => 'Зарплата',
         'inventory' => 'Склад и закупки',
         'crm' => 'CRM',
+        'sales' => 'Продажи',
+        'support' => 'Поддержка',
+        'automation' => 'Автоматизация',
+        'marketing' => 'Маркетинг',
         'finance' => 'Финансы',
         'accounting' => 'Бухгалтерия',
         'projects' => 'Проекты',
@@ -159,6 +163,18 @@ final class PermissionMatrix
         'crm.view' => ['Просмотр клиентов, лидов и сделок', 'crm'],
         'crm.manage' => ['Управление клиентами, лидами и активностями', 'crm'],
         'crm.deals.manage' => ['Управление сделками и конверсия лидов', 'crm'],
+        'crm.pipeline.manage' => ['Настройка воронки CRM: стадии, поля и правила', 'crm'],
+
+        // --- Продажи (Sales loop) ---
+        'sales.view' => ['Просмотр предложений, заказов и возвратов', 'sales'],
+        'sales.manage' => ['Проведение продаж: заказы, отгрузки, платежи, возвраты', 'sales'],
+
+        // --- Поддержка и автоматизации ---
+        'support.view' => ['Просмотр тикетов поддержки и их истории', 'support'],
+        'support.manage' => ['Работа с тикетами: ответы, статусы, назначение и SLA', 'support'],
+        'automation.manage' => ['Настройка правил автоматизации по тикетам', 'automation'],
+        'marketing.view' => ['Просмотр кампаний и аудитории рассылок', 'marketing'],
+        'marketing.manage' => ['Подготовка кампаний и аудитории рассылок', 'marketing'],
 
         // --- Финансы (Этап E3) ---
         'finance.view' => ['Просмотр кассы, счетов и бюджетов', 'finance'],
@@ -207,7 +223,9 @@ final class PermissionMatrix
     {
         return in_array($slug, [
             'inventory.view', 'inventory.manage', 'inventory.move', 'purchases.view', 'purchases.manage',
-            'crm.view', 'crm.manage', 'crm.deals.manage', 'finance.view', 'finance.manage', 'finance.invoices.manage',
+            'crm.view', 'crm.manage', 'crm.deals.manage', 'crm.pipeline.manage', 'sales.view', 'sales.manage',
+            'support.view', 'support.manage', 'automation.manage', 'marketing.view', 'marketing.manage',
+            'finance.view', 'finance.manage', 'finance.invoices.manage',
             'accounting.view', 'accounting.manage', 'projects.view', 'projects.manage', 'bi.view', 'bi.manage',
             'bumi.view', 'bumi.manage',
             'users.manage', 'integrations.manage', 'positions.manage', 'schedules.manage', 'holidays.manage',

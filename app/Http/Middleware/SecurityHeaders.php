@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\BumiVoiceOrigin;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,9 +22,10 @@ class SecurityHeaders
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 
-        // Микрофон-релей открывается в iframe с http://corpms.local, поэтому
-        // для этого одного endpoint'а XFO снимается, а frame-ancestors сужается
-        // до явного белого списка родительских origin (CSP replaces XFO).
+        // Микрофон-релей открывается в iframe с http://corpms.local (локально)
+        // или с HTTPS-origin (production), поэтому для этого одного endpoint'а
+        // XFO снимается, а frame-ancestors сужается до явного белого списка
+        // родительских origin (CSP заменяет XFO).
         $relayParents = $this->relayParents($request);
         if ($relayParents === []) {
             $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
@@ -35,11 +37,17 @@ class SecurityHeaders
         // LMS video calls need camera/microphone/screen capture on this origin.
         // На http://corpms.local микрофон недоступен, поэтому доверенный
         // localhost-relay получает право через явный allowlist, а не через '*'.
-        $relayOrigin = $this->relayOrigin();
+        // На HTTPS-странице http-relay не публикуется вообще.
+        $relayOrigin = $this->relayOrigin($request);
         $microphone = $relayOrigin !== ''
             ? 'microphone=(self '.$relayOrigin.')'
             : 'microphone=(self)';
-        $response->headers->set('Permissions-Policy', 'camera=(self), '.$microphone.', display-capture=(self), geolocation=()');
+        // P2-1: геолокация нужна только при включённой мобильной отметке.
+        // Остальные политики P1-4 не ослабляются.
+        $geolocation = (bool) config('corpms.mobile.check_in_enabled')
+            ? 'geolocation=(self)'
+            : 'geolocation=()';
+        $response->headers->set('Permissions-Policy', 'camera=(self), '.$microphone.', display-capture=(self), '.$geolocation);
 
         // Content-Security-Policy (P1-4 аудита): ресурсы — только со своих origin,
         // внешние скрипты/фреймы/объекты запрещены. 'unsafe-inline' для script/style
@@ -50,9 +58,8 @@ class SecurityHeaders
         // чтобы realtime-канал не расширял список разрешённых источников.
         $connect = ["'self'"];
         $frameSources = ["'self'"];
-        $relayUrl = $this->relayOrigin();
-        if ($relayUrl !== '') {
-            $frameSources[] = $relayUrl;
+        if ($relayOrigin !== '') {
+            $frameSources[] = $relayOrigin;
         }
 
         $reverbHost = (string) config('broadcasting.connections.reverb.options.host');
@@ -87,19 +94,14 @@ class SecurityHeaders
         return $response;
     }
 
-    private function relayOrigin(): string
+    private function relayOrigin(Request $request): string
     {
-        $url = rtrim((string) config('corpms.bumi.conversation.relay_url', ''), '/');
-        if ($url === '') {
+        $origin = BumiVoiceOrigin::normalize(config('corpms.bumi.conversation.relay_url', ''));
+        if ($request->isSecure() && ! BumiVoiceOrigin::isSecure($origin)) {
             return '';
         }
 
-        $parts = parse_url($url);
-        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
-            return '';
-        }
-
-        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+        return $origin;
     }
 
     /**
@@ -112,8 +114,13 @@ class SecurityHeaders
         }
 
         $parent = (string) $request->query('parent', '');
-        $allowed = (array) config('corpms.bumi.conversation.parent_origins', []);
+        $allowed = array_map(
+            static fn (mixed $origin): string => BumiVoiceOrigin::normalize($origin),
+            (array) config('corpms.bumi.conversation.parent_origins', []),
+        );
 
-        return in_array($parent, $allowed, true) ? [$parent] : [];
+        $allowedParent = BumiVoiceOrigin::allowedParent($parent, $allowed, $request->isSecure());
+
+        return $allowedParent !== '' ? [$allowedParent] : [];
     }
 }

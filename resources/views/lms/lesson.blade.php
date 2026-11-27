@@ -105,6 +105,7 @@
         <div class="col-lg-4">
             {{-- Репетитор — это роль общего Bumi Mini, отдельная карточка не нужна. --}}
             @include('lms.partials.mentor', ['tips' => $tips])
+            @include('lms.partials.mastery', ['course' => $course, 'enrollment' => $enrollment])
 
             <div class="card lms-side-card mt-3">
                 <div class="card-header">

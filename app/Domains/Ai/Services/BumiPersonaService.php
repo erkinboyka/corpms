@@ -123,6 +123,37 @@ class BumiPersonaService
     }
 
     /**
+     * Настроение ответа Bumi Mini привязано к источнику ответа, а не к таймеру:
+     * ошибка → грусть, проверенный LLM → гордость, локальный разбор → внимание.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function forAnswer(array $payload): BumiPersona
+    {
+        if ((bool) ($payload['ok'] ?? true) === false) {
+            return BumiPersona::make(
+                BumiMood::Sad,
+                'ai_error',
+                __('Связь дрогнула. Я не сдаюсь — повторим?'),
+            );
+        }
+
+        if ((bool) ($payload['grounded'] ?? false) === true) {
+            return BumiPersona::make(
+                BumiMood::Proud,
+                'ai_ready',
+                __('Ответ готов. Сверял с фактами, а не с настроением.'),
+            );
+        }
+
+        return BumiPersona::make(
+            BumiMood::Thinking,
+            'chat',
+            __('Считаю. Без красивого вранья.'),
+        );
+    }
+
+    /**
      * Право отказа и системные сбои — единственные причины злиться.
      * Обычные неудачи остаются грустными, а не «злыми просто так».
      */

@@ -17,6 +17,9 @@
         </div>
         <div class="col-auto d-print-none">
             <span class="crm-chip {{ $unreadChip }}"><i class="ti ti-mail me-1"></i>{{ $unread > 0 ? 'непрочитанных: ' . $unread : __('все прочитаны') }}</span>
+            <a class="btn btn-outline-secondary ms-2" href="{{ route('notifications.preferences') }}">
+                <i class="ti ti-settings me-1"></i>{{ __('Настройки') }}
+            </a>
         </div>
     </div>
 </div>

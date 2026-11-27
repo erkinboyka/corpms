@@ -12,7 +12,11 @@ class ExampleTest extends TestCase
             ->assertOk()
             ->assertSee('Рабочий день компании')
             ->assertSee(route('login'), false)
-            ->assertSee('data-landing-canvas', false);
+            ->assertSee('data-landing-canvas', false)
+            // P0-6: видимое имя персонажа — Bumi, transliteration «Бими» ушла.
+            ->assertSee('Bumi объясняет проект')
+            ->assertSee('Я Bumi. Покажу')
+            ->assertDontSee('Бими');
     }
 
     public function test_landing_aliases_redirect_to_the_root(): void

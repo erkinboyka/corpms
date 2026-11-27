@@ -18,7 +18,7 @@
         <p class="legal-hero__lead">{{ $lead }}</p>
         <div class="legal-hero__meta">
             <span><i class="ti ti-calendar-event"></i> {{ __('Обновлено') }}: {{ $updated }}</span>
-            <span><i class="ti ti-file-text"></i> {{ __('Документы') }} · BM Systems</span>
+            <span><i class="ti ti-file-text"></i> {{ __('Документы') }} · {{ config('brand.name') }}</span>
         </div>
     </header>
 
@@ -68,7 +68,7 @@
             @endforeach
 
             <footer class="legal-foot">
-                <span class="legal-foot__updated"><i class="ti ti-history"></i> {{ __('Обновлено') }}: {{ $updated }}</span>
+                <span class="legal-foot__updated"><i class="ti ti-history"></i> {{ __('Обновлено') }}: {{ $updated }} · © {{ config('brand.copyright_year') }} {{ config('brand.legal_owner') }}</span>
                 <div class="legal-foot__links">
                     @foreach ($docs as $key => $doc)
                         @if ($key !== $active)

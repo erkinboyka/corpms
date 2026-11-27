@@ -3,9 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="description" content="@yield('meta_description', __('BM Systems — вход в единую бизнес-платформу: сотрудники, задачи, CRM, финансы и аналитика.'))">
+    <meta name="description" content="@yield('meta_description', __(':brand — вход в единую бизнес-платформу: сотрудники, задачи, CRM, финансы и аналитика.', ['brand' => config('brand.name')]))">
+    <meta name="robots" content="noindex,nofollow">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'BM Systems') — BM Systems</title>
+    <title>@yield('title', config('brand.name')) — {{ config('brand.name') }}</title>
 
     {{-- тема до отрисовки (без «вспышки») --}}
     <script>

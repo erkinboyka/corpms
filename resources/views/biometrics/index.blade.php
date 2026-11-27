@@ -203,6 +203,58 @@
         </div>
     </div>
 
+    {{-- ===== Согласие на биометрию (P0-4) ===== --}}
+    <div class="col-lg-6" data-crm-sec="consent">
+        <div class="crm-form__section h-100">
+            <h3>
+                {{ __('Согласие на биометрию') }}
+                <span class="text-secondary fw-normal">{{ $consentPolicyVersion }}</span>
+            </h3>
+            <div class="crm-form__desc">{{ __('Без действующего согласия профиль не будет записан. Альтернатива — QR, киоск или ручная отметка.') }}</div>
+            <div class="table-responsive">
+                <table class="table table-hover table-vcenter card-table mb-0">
+                    <thead><tr>
+                        <th scope="col">{{ __('Сотрудник') }}</th>
+                        <th scope="col">{{ __('Согласие') }}</th>
+                        <th scope="col"></th>
+                    </tr></thead>
+                    <tbody>
+                        @forelse ($employees as $employee)
+                            @php($consent = $activeConsents->get($employee->id))
+                            <tr>
+                                <td><span class="crm-table__main">{{ $employee->last_name }} {{ $employee->first_name }}</span></td>
+                                <td>
+                                    <span class="crm-chip {{ $consent !== null ? 'crm-chip--green' : 'crm-chip--yellow' }}">
+                                        {{ $consent !== null ? __('Есть').' · '.$consent->granted_at?->format('d.m.Y') : __('Нет') }}
+                                    </span>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @if ($canManageConsent)
+                                        <a class="btn btn-sm btn-ghost-secondary" href="{{ route('biometrics.consent.print', $employee) }}" title="{{ __('Печать формы') }}"><i class="ti ti-printer"></i></a>
+                                        @if ($consent === null)
+                                            <form method="post" action="{{ route('biometrics.consent.grant', $employee) }}" class="d-inline" data-submit-guard>
+                                                @csrf
+                                                <input type="hidden" name="consent_confirmed" value="1">
+                                                <button class="btn btn-sm btn-primary">{{ __('Зафиксировать') }}</button>
+                                            </form>
+                                        @else
+                                            <form method="post" action="{{ route('biometrics.consent.revoke', $employee) }}" class="d-inline" data-confirm="__('Отозвать согласие?')" data-submit-guard>
+                                                @csrf
+                                                <button class="btn btn-sm btn-ghost-danger">{{ __('Отозвать') }}</button>
+                                            </form>
+                                        @endif
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3">@include('partials.empty-state', ['icon' => 'user-x', 'title' => __('Нет сотрудников'), 'text' => __('Некого записывать на биометрию.')])</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     {{-- ===== Журнал enrollment ===== --}}
     <div class="col-lg-6" data-crm-sec="enroll-log">
         <div class="crm-form__section h-100">
@@ -392,7 +444,7 @@
                                 <option value="{{ $employee->id }}">{{ $employee->last_name }} {{ $employee->first_name }} ({{ $employee->employee_no }})</option>
                             @endforeach
                         </select>
-                        <div class="form-text">{{ __('Кого записываем — биометрия привяжется к этому сотруднику') }}</div>
+                        <div class="form-text">{{ __('Кого записываем — биометрия привяжется к этому сотруднику. Нужно действующее согласие (версия :version).', ['version' => $consentPolicyVersion]) }}</div>
                     </div>
                     <div class="crm-form__field">
                         <label class="form-label" for="be-dev">{{ __('Устройство') }}<span class="req">*</span></label>

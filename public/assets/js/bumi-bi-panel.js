@@ -45,6 +45,43 @@
             const tools = document.createElement('div');
             tools.className = 'bi-chat-tools mt-2 d-flex flex-wrap gap-1 align-items-center';
 
+            // P0-3: мутирующие инструменты применяются только после явного
+            // подтверждения пользователя. Кнопка появляется вместе с описанием
+            // конкретного действия и уходит после применения.
+            if (controls.confirmUrl && controls.id) {
+                if (controls.summary) {
+                    const note = document.createElement('div');
+                    note.className = 'text-secondary small mt-1';
+                    note.textContent = controls.summary;
+                    bubble.append(note);
+                }
+
+                const approve = button('Подтвердить изменения', 'btn btn-primary btn-sm text-xs');
+                approve.addEventListener('click', async () => {
+                    approve.disabled = true;
+                    try {
+                        const response = await fetch(controls.confirmUrl, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            approve.disabled = false;
+                            approve.textContent = data.message || 'Не удалось подтвердить';
+                            return;
+                        }
+                        approve.textContent = data.already_confirmed ? 'Уже применено' : 'Применено';
+                        if (data.text) answer.textContent = data.text;
+                        tools.append(refreshLink());
+                    } catch (error) {
+                        approve.disabled = false;
+                        approve.textContent = 'Повторить';
+                    }
+                });
+                tools.append(approve);
+            }
+
             if (controls.undoable && controls.id && chatUrl) {
                 const undo = button('Отменить', 'btn btn-ghost btn-sm text-xs');
                 undo.addEventListener('click', async () => {
@@ -147,10 +184,13 @@
             }
 
             const effects = Array.isArray(data.effects) ? data.effects : [];
+            const proposals = effects.filter(effect => effect && effect.needs_confirmation);
             addMessage(data.text || 'Готово.', {
                 id: data.id,
                 undoable: !!data.undoable,
                 changes: effects.some(effect => effect && effect.ok),
+                confirmUrl: data.confirm_url || '',
+                summary: proposals.map(effect => effect.summary).filter(Boolean).join('; '),
             }, false);
         } catch (error) {
             addMessage('Не удалось связаться с Bumi.', null, true);

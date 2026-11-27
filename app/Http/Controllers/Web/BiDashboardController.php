@@ -200,6 +200,20 @@ class BiDashboardController extends Controller
         return response()->json($chat->reply($request->user(), $dashboard, $validated['message']));
     }
 
+    /**
+     * P0-3: явное подтверждение подготовленных Bumi изменений дашборда.
+     * Клиент передаёт только id сообщения — аргументы берутся из его payload.
+     */
+    public function approveChat(Request $request, BiDashboard $dashboard, BiChatMessage $message, BiAnalystChat $chat): JsonResponse
+    {
+        $me = $request->user()->employee;
+        \assert($me !== null);
+        TenantGuard::ensure($dashboard, $me);
+        Gate::authorize('update', $dashboard);
+
+        return response()->json($chat->confirm($request->user(), $dashboard, $message));
+    }
+
     /** Откат изменений, сделанных Bumi в одном ответе. */
     public function undoChat(Request $request, BiDashboard $dashboard, BiChatMessage $message, BiAnalystChat $chat): JsonResponse
     {

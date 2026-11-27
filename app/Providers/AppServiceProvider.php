@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Domains\Ai\Services\BumiBriefingService;
 use App\Domains\Ai\Services\BumiPersonaService;
 use App\Domains\Ai\Services\BumiRoleService;
 use App\Domains\Attendance\Events\AttendanceRecorded;
@@ -9,6 +10,7 @@ use App\Domains\Attendance\Listeners\NotifyOnLateArrival;
 use App\Http\Middleware\BoostBrowserLogsGuard;
 use App\Models\BiChatMessage;
 use App\Models\BiDashboard;
+use App\Models\Employee;
 use App\Models\BiWidget;
 use App\Policies\BiChatMessagePolicy;
 use App\Policies\BiDashboardPolicy;
@@ -67,9 +69,24 @@ class AppServiceProvider extends ServiceProvider
         // Настроение Bumi вычисляется сервисом, а не случайным JS-таймером:
         // все точке входа получают одну и ту же осмысленную реплику.
         View::composer(['layouts.tabler', 'layouts.auth', 'welcome'], static function ($view): void {
+            $roles = app(BumiRoleService::class);
+            $bumiRole = $roles->current();
+            // Роль страницы понадобится следующему POST /bumi/ask: сам bridge
+            // не знает маршрут страницы, с которой пришёл вопрос.
+            $roles->remember($bumiRole);
+
             $view->with('bumi', app(BumiPersonaService::class)->current())
                 ->with('bumiVoice', config('corpms.bumi.conversation'))
-                ->with('bumiRole', app(BumiRoleService::class)->current());
+                ->with('bumiRole', $bumiRole);
+        });
+
+        // Брифинг строится из уже подготовленных контроллером данных дашборда:
+        // новый запрос к БД или изменение контроллера не нужны.
+        View::composer('dashboard', static function ($view): void {
+            $employee = $view->getData()['employee'] ?? null;
+            $view->with('bumiBriefing', $employee instanceof Employee
+                ? app(BumiBriefingService::class)->build($employee, $view->getData())
+                : null);
         });
 
         // BI-политики связывают право bi.* с принадлежностью объекта тенанту.

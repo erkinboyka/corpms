@@ -28,6 +28,7 @@ class FinInvoice extends Model
             'issue_date' => 'date',
             'due_date' => 'date',
             'amount' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
             'vat_rate' => 'decimal:2',
         ];
     }
@@ -51,6 +52,11 @@ class FinInvoice extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(FinPayment::class, 'invoice_id');
+    }
+
+    public function salesOrder(): BelongsTo
+    {
+        return $this->belongsTo(SalesOrder::class, 'sales_order_id');
     }
 
     public function paidAmount(): float

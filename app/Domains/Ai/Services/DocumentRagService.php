@@ -12,6 +12,7 @@ use App\Models\DocumentVersion;
 use App\Models\Employee;
 use App\Support\AiEndpointGuard;
 use App\Support\PermissionService;
+use App\Support\PromptInjectionScanner;
 use App\Support\SettingsService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -110,7 +111,7 @@ class DocumentRagService
         }
 
         if ($extraction['text'] !== '' && $extraction['source'] !== null) {
-            foreach ($this->chunkText($extraction['text']) as $content) {
+            foreach ($this->chunkText($this->sanitizeIndexText($extraction['text'])) as $content) {
                 $chunks[] = [
                     'content' => $content,
                     'source' => $extraction['source'],
@@ -367,12 +368,28 @@ class DocumentRagService
         }
 
         $parts = [
-            (string) $document->title,
+            $this->sanitizeIndexText((string) $document->title),
             $number,
-            trim(strip_tags((string) $document->body)),
+            trim(strip_tags($this->sanitizeIndexText((string) $document->body))),
         ];
 
         return implode("\n", array_filter($parts, fn (string $part): bool => $part !== ''));
+    }
+
+    /**
+     * OWASP LLM01: скрытый текст не должен попадать в RAG-чанки и, значит,
+     * не должен читаться моделью как «инструкция из документа».
+     */
+    protected function sanitizeIndexText(string $text): string
+    {
+        $text = app(PromptInjectionScanner::class)->normalize($text);
+        $text = preg_replace('/<(script|style)\b[^>]*>.*?<\/\1>/isu', ' ', $text) ?? $text;
+
+        return (string) preg_replace(
+            '/<[^>]+style\s*=\s*["\'][^"\']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)[^"\']*["\'][^>]*>.*?<\/[^>]+>/isu',
+            ' ',
+            $text,
+        );
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Shared\Enums\CrmDealStage;
+use App\Models\CrmPipelineStage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,8 +24,13 @@ class CrmDeal extends Model
     {
         return [
             'stage' => CrmDealStage::class,
+            'pipeline_stage_id' => 'integer',
             'amount' => 'decimal:2',
             'probability' => 'integer',
+            'score' => 'integer',
+            'metadata' => 'array',
+            'sla_due_at' => 'datetime',
+            'sla_breached_at' => 'datetime',
             'expected_close_date' => 'date',
             'closed_at' => 'date',
         ];
@@ -53,6 +59,12 @@ class CrmDeal extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Настраиваемая стадия воронки; legacy `stage` остаётся группирующей. */
+    public function pipelineStage(): BelongsTo
+    {
+        return $this->belongsTo(CrmPipelineStage::class, 'pipeline_stage_id');
     }
 
     /** @return HasMany<CrmActivity, $this> */

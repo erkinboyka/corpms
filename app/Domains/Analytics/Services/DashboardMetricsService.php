@@ -6,6 +6,7 @@ namespace App\Domains\Analytics\Services;
 
 use App\Domains\Bi\Services\BiService;
 use App\Domains\Finance\Services\FinanceService;
+use App\Domains\Sales\Services\SalesService;
 use App\Models\User;
 use App\Support\PermissionService;
 
@@ -28,6 +29,7 @@ class DashboardMetricsService
         protected PermissionService $permissions,
         protected AnalyticsService $analytics,
         protected FinanceService $finance,
+        protected SalesService $sales,
         protected BiService $bi,
     ) {}
 
@@ -63,6 +65,27 @@ class DashboardMetricsService
                     $money,
                 ),
                 'empty' => $this->isEmpty(array_column($money, 'raw')),
+            ];
+        }
+
+        if ($this->permissions->check($user, 'sales.view')) {
+            $sales = $this->sales->metrics($companyId);
+            $items = [
+                ['label' => __('Открытые предложения'), 'raw' => $sales['open_quotes'], 'unit' => 'count'],
+                ['label' => __('Открытые заказы'), 'raw' => $sales['open_orders'], 'unit' => 'count'],
+                ['label' => __('Отгруженные заказы'), 'raw' => $sales['shipped_orders'], 'unit' => 'count'],
+                ['label' => __('Оплачено по заказам'), 'raw' => $sales['paid_amount'], 'unit' => 'money'],
+                ['label' => __('Подтверждённые возвраты'), 'raw' => $sales['returns_amount'], 'unit' => 'money'],
+            ];
+            $groups[] = [
+                'key' => 'sales',
+                'title' => __('Продажи'),
+                'route' => route('sales.orders.index'),
+                'items' => array_map(
+                    fn (array $item): array => ['label' => $item['label'], 'value' => $this->format($item['raw'], $item['unit'])],
+                    $items,
+                ),
+                'empty' => $this->isEmpty(array_column($items, 'raw')),
             ];
         }
 

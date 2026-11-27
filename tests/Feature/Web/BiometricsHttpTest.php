@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Web;
 
+use App\Domains\Biometric\Services\BiometricConsentService;
 use App\Domains\Biometric\Services\BiometricService;
 use App\Models\BiometricDevice;
 use App\Models\BiometricEnrollment;
@@ -221,6 +222,7 @@ class BiometricsHttpTest extends TestCase
     public function test_enroll_creates_profile_and_enrollment_record(): void
     {
         $device = $this->device();
+        app(BiometricConsentService::class)->grant($this->worker, $this->adminUser);
 
         $this->post('/biometrics/profiles', [
             'employee_id' => $this->worker->id,

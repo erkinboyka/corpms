@@ -17,6 +17,8 @@ use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\Message;
+use App\Models\NotificationDigestItem;
+use App\Models\NotificationPreference;
 use App\Models\RfidCard;
 use App\Models\TaskAttachment;
 use App\Models\TrustedCertificate;
@@ -67,6 +69,9 @@ final class EnsureTenantIsolation
         RfidCard::class => ['employee'],
         BiometricProfile::class => ['employee'],
         AppNotification::class => ['recipient'],
+        // P1-3: настройки и очередь дайджестов владеются сотрудником.
+        NotificationPreference::class => ['employee'],
+        NotificationDigestItem::class => ['employee'],
         TaskAttachment::class => ['task'],
         BiWidget::class => ['dashboard'],
         // BM Chat: сообщение принадлежит диалогу, диалог — компании.

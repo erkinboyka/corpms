@@ -25,6 +25,7 @@ class Sidebar
         'bumi.settings.agent' => 'bumi.settings.index',
         'bumi.settings.channel' => 'bumi.settings.index',
         'crm.clients.show' => 'crm.clients.index',
+        'sales.orders.show' => 'sales.orders.index',
         'documents.show' => 'documents.index',
         'employees.show' => 'employees.index',
         'employees.subordinates' => 'employees.index',
@@ -102,6 +103,19 @@ class Sidebar
             ['crm.leads.index', 'Лиды', 'user-search', 'crm.view'],
             ['crm.deals.index', 'Сделки', 'transaction-euro', 'crm.view'],
             ['crm.activities.index', 'Активности', 'calendar-event', 'crm.view'],
+            ['crm.pipeline.index', 'Настройка воронки', 'settings', 'crm.pipeline.manage'],
+        ]],
+        ['module', 'Продажи', 'shopping-cart', null, [
+            ['sales.dashboard.index', 'Дашборд продаж', 'chart-bar', 'sales.view'],
+            ['sales.quotes.index', 'Предложения', 'file-description', 'sales.view'],
+            ['sales.orders.index', 'Заказы', 'shopping-cart', 'sales.view'],
+            ['sales.returns.index', 'Возвраты', 'arrow-back-up', 'sales.view'],
+        ]],
+        ['_', 'Поддержка и маркетинг', 'lifebuoy'],
+        ['module', 'Поддержка', 'lifebuoy', null, [
+            ['support.tickets.index', 'Тикеты', 'lifebuoy', 'support.view'],
+            ['support.automation.index', 'Автоматизации', 'bolt', 'automation.manage'],
+            ['marketing.campaigns.index', 'Кампании', 'mail', 'marketing.view'],
         ]],
         ['bumi.settings.index', 'Bumi в чатах', 'message-circle', 'bumi.view@company'],
 
