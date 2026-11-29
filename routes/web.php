@@ -9,22 +9,23 @@ use App\Http\Controllers\Web\AccountingChartController;
 use App\Http\Controllers\Web\AccountingDocumentController;
 use App\Http\Controllers\Web\AccountingEntryController;
 use App\Http\Controllers\Web\AccountingReportController;
+use App\Http\Controllers\Web\AiActionController;
 use App\Http\Controllers\Web\AiController;
 use App\Http\Controllers\Web\AnalyticsController;
-use App\Http\Controllers\Web\AutomationRuleController;
 use App\Http\Controllers\Web\AttendanceController;
 use App\Http\Controllers\Web\AttendanceCorrectionController;
 use App\Http\Controllers\Web\AttendanceOffsiteController;
 use App\Http\Controllers\Web\AuditController;
+use App\Http\Controllers\Web\AutomationRuleController;
+use App\Http\Controllers\Web\BackupController;
+use App\Http\Controllers\Web\BiDashboardController;
+use App\Http\Controllers\Web\BiMetricsController;
+use App\Http\Controllers\Web\BiometricController;
 use App\Http\Controllers\Web\BumiChatController;
 use App\Http\Controllers\Web\BumiSettingsController;
 use App\Http\Controllers\Web\BumiTutorController;
 use App\Http\Controllers\Web\BumiVoiceController;
 use App\Http\Controllers\Web\BumiVoiceRelayController;
-use App\Http\Controllers\Web\BackupController;
-use App\Http\Controllers\Web\BiDashboardController;
-use App\Http\Controllers\Web\BiMetricsController;
-use App\Http\Controllers\Web\BiometricController;
 use App\Http\Controllers\Web\CertificateController;
 use App\Http\Controllers\Web\ChatController;
 use App\Http\Controllers\Web\CompanyController;
@@ -38,7 +39,9 @@ use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\DocumentTemplateController;
 use App\Http\Controllers\Web\EmployeeController;
 use App\Http\Controllers\Web\FinAccountController;
+use App\Http\Controllers\Web\FinBankStatementController;
 use App\Http\Controllers\Web\FinBudgetController;
+use App\Http\Controllers\Web\FinCashFlowController;
 use App\Http\Controllers\Web\FinCategoryController;
 use App\Http\Controllers\Web\FinInvoiceController;
 use App\Http\Controllers\Web\FinTransactionController;
@@ -46,8 +49,8 @@ use App\Http\Controllers\Web\ImportController;
 use App\Http\Controllers\Web\IntegrationController;
 use App\Http\Controllers\Web\InventoryController;
 use App\Http\Controllers\Web\LmsController;
-use App\Http\Controllers\Web\MarketingCampaignController;
 use App\Http\Controllers\Web\LocaleController;
+use App\Http\Controllers\Web\MarketingCampaignController;
 use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\OnboardingController;
 use App\Http\Controllers\Web\OnboardingFlowController;
@@ -56,15 +59,22 @@ use App\Http\Controllers\Web\ProjectController;
 use App\Http\Controllers\Web\ProjectMemberController;
 use App\Http\Controllers\Web\ProjectMilestoneController;
 use App\Http\Controllers\Web\PurchaseController;
+use App\Http\Controllers\Web\PurchaseQuoteController;
+use App\Http\Controllers\Web\PurchaseRequisitionController;
 use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\RfidController;
 use App\Http\Controllers\Web\SalesController;
 use App\Http\Controllers\Web\SalesDashboardController;
-use App\Http\Controllers\Web\SupportTicketController;
 use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SearchController;
 use App\Http\Controllers\Web\SettingsController;
+use App\Http\Controllers\Web\SupplierDebtController;
+use App\Http\Controllers\Web\SupportTicketController;
+use App\Http\Controllers\Web\TaskCategoryController;
+use App\Http\Controllers\Web\TaskChecklistController;
 use App\Http\Controllers\Web\TaskController;
+use App\Http\Controllers\Web\TaskRecurrenceController;
+use App\Http\Controllers\Web\TaskReminderController;
 use App\Http\Controllers\Web\TwoFactorController;
 use App\Http\Controllers\Web\UserController;
 use App\Http\Controllers\Web\WorkflowController;
@@ -186,6 +196,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('/schedules/{schedule}', [ScheduleController::class, 'updateSchedule'])->middleware('permission:schedules.manage')->name('schedules.update');
     Route::delete('/schedules/{schedule}', [ScheduleController::class, 'destroySchedule'])->middleware('permission:schedules.manage')->name('schedules.destroy');
     Route::post('/schedules/assignments', [ScheduleController::class, 'assignSchedule'])->middleware('permission:schedules.manage')->name('schedules.assign');
+    Route::post('/schedules/{schedule}/shifts', [ScheduleController::class, 'storeShift'])->middleware('permission:schedules.manage')->name('schedules.shifts.store');
     Route::get('/holidays', [ScheduleController::class, 'holidays'])->middleware('permission:schedules.view')->name('schedules.holidays');
     Route::post('/holidays', [ScheduleController::class, 'storeHoliday'])->middleware('permission:holidays.manage')->name('holidays.store');
     Route::delete('/holidays/{holiday}', [ScheduleController::class, 'destroyHoliday'])->middleware('permission:holidays.manage')->name('holidays.destroy');
@@ -223,6 +234,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/payroll/components/{component}/toggle', [PayrollController::class, 'toggleComponent'])->middleware('permission:payroll.manage@company')->name('payroll.components.toggle');
     Route::get('/payroll/periods/{period}', [PayrollController::class, 'show'])->middleware('permission:payroll.view')->name('payroll.show');
     Route::post('/payroll/periods/{period}/calculate', [PayrollController::class, 'calculate'])->middleware('permission:payroll.manage@company')->name('payroll.calculate');
+    Route::post('/payroll/periods/{period}/tax-data', [PayrollController::class, 'storeTaxData'])->middleware('permission:payroll.manage@company')->name('payroll.tax-data.store');
     Route::post('/payroll/periods/{period}/approve', [PayrollController::class, 'approve'])->middleware('permission:payroll.approve@company')->name('payroll.approve');
     Route::post('/payroll/periods/{period}/pay', [PayrollController::class, 'pay'])->middleware('permission:payroll.approve@company')->name('payroll.pay');
     Route::get('/payroll/periods/{period}/export', [PayrollController::class, 'export'])->middleware('permission:payroll.view')->name('payroll.export');
@@ -242,11 +254,26 @@ Route::middleware('auth')->group(function () {
     Route::get('/inventory/movements', [InventoryController::class, 'movements'])->middleware('permission:inventory.view')->name('inventory.movements');
     Route::post('/inventory/movements', [InventoryController::class, 'storeMovement'])->middleware('permission:inventory.move@company')->name('inventory.movements.store');
 
+    // PROC-02: static paths must be registered before /purchases/{order}.
+    Route::get('/purchases/debts', [SupplierDebtController::class, 'index'])->middleware('permission:purchases.view')->name('purchases.debts.index');
+    Route::get('/purchases/requisitions', [PurchaseRequisitionController::class, 'index'])->middleware('permission:purchases.view')->name('purchases.requisitions.index');
+    Route::post('/purchases/requisitions', [PurchaseRequisitionController::class, 'store'])->middleware('permission:purchases.manage@company')->name('purchases.requisitions.store');
+    Route::get('/purchases/requisitions/{requisition}', [PurchaseRequisitionController::class, 'show'])->middleware('permission:purchases.view')->name('purchases.requisitions.show');
+    Route::post('/purchases/requisitions/{requisition}/submit', [PurchaseRequisitionController::class, 'submit'])->middleware('permission:purchases.manage@company')->name('purchases.requisitions.submit');
+    Route::post('/purchases/requisitions/{requisition}/approve', [PurchaseRequisitionController::class, 'approve'])->middleware('permission:purchases.approve@company')->name('purchases.requisitions.approve');
+    Route::post('/purchases/requisitions/{requisition}/reject', [PurchaseRequisitionController::class, 'reject'])->middleware('permission:purchases.manage@company')->name('purchases.requisitions.reject');
+    Route::post('/purchases/requisitions/{requisition}/cancel', [PurchaseRequisitionController::class, 'cancel'])->middleware('permission:purchases.manage@company')->name('purchases.requisitions.cancel');
+    Route::post('/purchases/requisitions/{requisition}/convert', [PurchaseRequisitionController::class, 'convert'])->middleware('permission:purchases.manage@company')->name('purchases.requisitions.convert');
+    Route::post('/purchases/requisitions/{requisition}/quotes', [PurchaseQuoteController::class, 'store'])->middleware('permission:purchases.manage@company')->name('purchases.quotes.store');
+    Route::post('/purchases/quotes/{quote}/submit', [PurchaseQuoteController::class, 'submit'])->middleware('permission:purchases.manage@company')->name('purchases.quotes.submit');
+    Route::post('/purchases/quotes/{quote}/select', [PurchaseQuoteController::class, 'select'])->middleware('permission:purchases.manage@company')->name('purchases.quotes.select');
+    Route::post('/purchases/quotes/{quote}/reject', [PurchaseQuoteController::class, 'reject'])->middleware('permission:purchases.manage@company')->name('purchases.quotes.reject');
+
     Route::get('/purchases', [PurchaseController::class, 'index'])->middleware('permission:purchases.view')->name('purchases.index');
     Route::post('/purchases', [PurchaseController::class, 'store'])->middleware('permission:purchases.manage@company')->name('purchases.store');
     Route::get('/purchases/{order}', [PurchaseController::class, 'show'])->middleware('permission:purchases.view')->name('purchases.show');
     Route::post('/purchases/{order}/order', [PurchaseController::class, 'order'])->middleware('permission:purchases.manage@company')->name('purchases.order');
-    Route::post('/purchases/{order}/obligation/payments', [PurchaseController::class, 'payObligation'])->middleware('permission:finance.manage@company')->name('purchases.obligations.payments.store');
+    Route::post('/purchases/{order}/obligation/payments', [PurchaseController::class, 'paySupplierInvoice'])->middleware('permission:finance.manage@company')->name('purchases.obligations.payments.store');
     Route::post('/purchases/{order}/receive', [PurchaseController::class, 'receive'])->middleware('permission:purchases.manage@company')->name('purchases.receive');
     Route::post('/purchases/{order}/cancel', [PurchaseController::class, 'cancel'])->middleware('permission:purchases.manage@company')->name('purchases.cancel');
     Route::post('/purchases/{order}/items', [PurchaseController::class, 'addItem'])->middleware('permission:purchases.manage@company')->name('purchases.items.store');
@@ -352,6 +379,14 @@ Route::middleware('auth')->group(function () {
     Route::get('/finance/budgets', [FinBudgetController::class, 'index'])->middleware('permission:finance.view')->name('finance.budgets.index');
     Route::post('/finance/budgets', [FinBudgetController::class, 'store'])->middleware('permission:finance.manage@company')->name('finance.budgets.store');
 
+    // FIN-03: CSV-выписки, детерминированная сверка и прогноз cash flow.
+    Route::get('/finance/bank-statements', [FinBankStatementController::class, 'index'])->middleware('permission:finance.view')->name('finance.bank-statements.index');
+    Route::post('/finance/bank-statements', [FinBankStatementController::class, 'store'])->middleware('permission:finance.manage@company')->name('finance.bank-statements.store');
+    Route::get('/finance/bank-statements/{statement}', [FinBankStatementController::class, 'show'])->middleware('permission:finance.view')->name('finance.bank-statements.show');
+    Route::post('/finance/bank-statements/{statement}/reconcile', [FinBankStatementController::class, 'reconcile'])->middleware('permission:finance.manage@company')->name('finance.bank-statements.reconcile');
+    Route::post('/finance/bank-statement-lines/{line}/unmatch', [FinBankStatementController::class, 'unmatch'])->middleware('permission:finance.manage@company')->name('finance.bank-statement-lines.unmatch');
+    Route::get('/finance/cash-flow', [FinCashFlowController::class, 'index'])->middleware('permission:finance.view')->name('finance.cash-flow.index');
+
     /* ---------- бухгалтерия (E4) ---------- */
     Route::get('/accounting/chart', [AccountingChartController::class, 'index'])->middleware('permission:accounting.view')->name('accounting.chart.index');
     Route::post('/accounting/chart', [AccountingChartController::class, 'store'])->middleware('permission:accounting.manage@company')->name('accounting.chart.store');
@@ -447,6 +482,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/biometrics/devices', [BiometricController::class, 'registerDevice'])->middleware('permission:biometry.devices.manage')->name('biometrics.devices.store');
     Route::post('/biometrics/devices/{device}', [BiometricController::class, 'updateDevice'])->middleware('permission:biometry.devices.manage')->name('biometrics.devices.update');
     Route::post('/biometrics/devices/{device}/delete', [BiometricController::class, 'deleteDevice'])->middleware('permission:biometry.devices.manage')->name('biometrics.devices.delete');
+    Route::post('/biometrics/devices/{device}/accept', [BiometricController::class, 'acceptDevice'])->middleware('permission:biometry.devices.manage')->name('biometrics.devices.accept');
     Route::post('/biometrics/profiles', [BiometricController::class, 'enroll'])->middleware('permission:biometry.enroll')->name('biometrics.profile.enroll');
     Route::post('/biometrics/profiles/{profile}/disable', [BiometricController::class, 'disableProfile'])->middleware('permission:biometry.profiles.manage')->name('biometrics.profile.disable');
     Route::post('/biometrics/profiles/{profile}/delete', [BiometricController::class, 'deleteProfile'])->middleware('permission:biometry.profiles.manage')->name('biometrics.profile.delete');
@@ -512,6 +548,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/ai/message', [AiController::class, 'message'])->middleware(['permission:analytics.ai.use', 'throttle:15,1'])->name('ai.message');
     Route::get('/ai/files/{file}', [AiController::class, 'download'])->where('file', '[0-9A-Za-z]{26}\.(?:png|svg|csv|html|txt|pptx)')->middleware('permission:analytics.ai.use')->name('ai.files.download');
 
+    /* ---------- AI-03: переносимые действия Bumi (read + draft + approval) ---------- */
+    Route::middleware(['permission:analytics.ai.use', 'throttle:30,1'])->group(function (): void {
+        Route::get('/ai/actions', [AiActionController::class, 'index'])->name('ai.actions.index');
+        Route::get('/ai/actions/{plan}', [AiActionController::class, 'show'])->name('ai.actions.show');
+        Route::post('/ai/actions/{plan}/submit', [AiActionController::class, 'submit'])->name('ai.actions.submit');
+        Route::post('/ai/actions/{plan}/approve', [AiActionController::class, 'approve'])->name('ai.actions.approve');
+        Route::post('/ai/actions/{plan}/reject', [AiActionController::class, 'reject'])->name('ai.actions.reject');
+        Route::post('/ai/actions/{plan}/cancel', [AiActionController::class, 'cancel'])->name('ai.actions.cancel');
+        Route::post('/ai/actions/steps/{step}/retry', [AiActionController::class, 'retry'])->name('ai.actions.steps.retry');
+    });
+
     /* ---------- Bumi: роли, голос и репетитор LMS ---------- */
     Route::post('/bumi/ask', [BumiChatController::class, 'ask'])
         ->middleware(['permission:analytics.ai.use|lms.view', 'throttle:15,1'])
@@ -554,6 +601,36 @@ Route::middleware('auth')->group(function () {
     /* ---------- задачи ---------- */ Route::get('/tasks', [TaskController::class, 'index'])->middleware('permission:tasks.view')->name('tasks.index');
     Route::get('/tasks/mine', [TaskController::class, 'mine'])->middleware('permission:tasks.view')->name('tasks.mine');
     Route::get('/tasks/overdue', [TaskController::class, 'overdue'])->middleware('permission:tasks.view')->name('tasks.overdue');
+
+    // TSK-01: категории объявляем до /tasks/{task}, иначе dynamic route перехватит /tasks/categories.
+    Route::get('/tasks/categories', [TaskCategoryController::class, 'index'])
+        ->middleware('permission:tasks.view')->name('tasks.categories.index');
+    Route::post('/tasks/categories', [TaskCategoryController::class, 'store'])
+        ->middleware('permission:tasks.manage')->name('tasks.categories.store');
+    Route::patch('/tasks/categories/{category}', [TaskCategoryController::class, 'update'])
+        ->middleware('permission:tasks.manage')->name('tasks.categories.update');
+    Route::delete('/tasks/categories/{category}', [TaskCategoryController::class, 'destroy'])
+        ->middleware('permission:tasks.manage')->name('tasks.categories.destroy');
+
+    Route::middleware('permission:tasks.view')->group(function (): void {
+        Route::post('/tasks/{task}/checklist', [TaskChecklistController::class, 'store'])
+            ->name('tasks.checklist.store');
+        Route::patch('/tasks/checklist/{item}', [TaskChecklistController::class, 'toggle'])
+            ->name('tasks.checklist.toggle');
+        Route::delete('/tasks/checklist/{item}', [TaskChecklistController::class, 'destroy'])
+            ->name('tasks.checklist.destroy');
+
+        Route::post('/tasks/{task}/reminders', [TaskReminderController::class, 'store'])
+            ->name('tasks.reminders.store');
+        Route::delete('/tasks/reminders/{reminder}', [TaskReminderController::class, 'destroy'])
+            ->name('tasks.reminders.destroy');
+
+        Route::post('/tasks/{task}/recurrence', [TaskRecurrenceController::class, 'store'])
+            ->name('tasks.recurrence.store');
+        Route::delete('/tasks/{task}/recurrence', [TaskRecurrenceController::class, 'destroy'])
+            ->name('tasks.recurrence.destroy');
+    });
+
     Route::post('/tasks', [TaskController::class, 'store'])->middleware('permission:tasks.create')->name('tasks.store');
     Route::patch('/tasks/{task}', [TaskController::class, 'update'])->middleware('permission:tasks.view')->name('tasks.update');
     Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->middleware('permission:tasks.view')->name('tasks.destroy');

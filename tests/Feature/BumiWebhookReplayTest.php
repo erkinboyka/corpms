@@ -16,6 +16,7 @@ use App\Shared\Enums\BumiChannelType;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -99,7 +100,7 @@ final class BumiWebhookReplayTest extends TestCase
     /**
      * @param  array<string, string>  $extraHeaders
      */
-    private function postRaw(string $url, string $raw, array $extraHeaders = []): \Illuminate\Testing\TestResponse
+    private function postRaw(string $url, string $raw, array $extraHeaders = []): TestResponse
     {
         return $this->call('POST', $url, [], [], [], array_merge([
             'CONTENT_TYPE' => 'application/json',
@@ -259,5 +260,4 @@ final class BumiWebhookReplayTest extends TestCase
 
         self::assertSame(2, BumiChannelMessage::query()->where('channel_id', $channel->id)->count());
     }
-
 }

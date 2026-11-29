@@ -6,8 +6,8 @@ namespace Tests\Feature\Attendance;
 
 use App\Domains\Biometric\Services\BiometricService;
 use App\Models\AppNotification;
-use App\Models\AuditLog;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\MobileCheckInQueueItem;
@@ -301,13 +301,13 @@ final class MobileCheckInTest extends TestCase
     {
         $script = (string) file_get_contents(public_path('assets/js/mobile-checkin.js'));
 
-        self::assertStringContainsString("indexedDB.open(DB_NAME, 1)", $script);
+        self::assertStringContainsString('indexedDB.open(DB_NAME, 1)', $script);
         self::assertStringContainsString("{ keyPath: 'event_uuid' }", $script);
         self::assertStringContainsString("cache: 'no-store'", $script);
         self::assertStringContainsString("'X-CSRF-TOKEN'", $script);
         self::assertStringContainsString("window.addEventListener('online'", $script);
         self::assertStringContainsString("'corpms:flush-mobile-checkin'", $script);
-        self::assertStringContainsString("config.geofenceEnabled", $script);
+        self::assertStringContainsString('config.geofenceEnabled', $script);
         // Ни токен киоска, ни CSRF не попадают в IndexedDB.
         self::assertStringNotContainsString('kiosk_device_token', $script);
         self::assertStringNotContainsString('putItem({ token', $script);

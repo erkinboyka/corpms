@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Web;
 
+use App\Domains\Analytics\Services\AnalyticsService;
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\Documents\Services\DocumentService;
 use App\Domains\Documents\Services\SignatureService;
@@ -143,7 +144,7 @@ class AnalyticsAndSystemHttpTest extends TestCase
             ]);
         }
 
-        $analytics = app(\App\Domains\Analytics\Services\AnalyticsService::class);
+        $analytics = app(AnalyticsService::class);
         $companyId = (int) $this->company->id;
 
         self::assertSame(1, $analytics->auditTrend(14, $companyId)['total']);

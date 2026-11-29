@@ -12,6 +12,7 @@ use App\Models\Warehouse;
 use App\Shared\Enums\ProductKind;
 use App\Shared\Enums\PurchaseOrderStatus;
 use App\Shared\Enums\StockMovementType;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -167,18 +168,38 @@ class InventoryService
                     continue;
                 }
 
-                $this->move([
-                    'type' => StockMovementType::In,
-                    'company_id' => $order->company_id,
-                    'warehouse_id' => $order->warehouse_id,
-                    'product_id' => $item->product_id,
-                    'quantity' => (float) $item->quantity,
-                    'unit_price' => (string) $item->unit_price,
-                    'reference' => $order->number,
-                    'note' => 'Приём заказа '.$order->number,
-                    'created_by' => $actorId,
-                    'moved_at' => now(),
-                ]);
+                // PROC-01: детерминированный ключ защищает от повторного приёма
+                // той же позиции даже если статус заказа ещё не обновлён.
+                $businessKey = 'purchase_receive:'.$order->id.':'.$item->id;
+                if (StockMovement::query()->where('company_id', $order->company_id)
+                    ->where('business_key', $businessKey)->exists()) {
+                    continue;
+                }
+
+                try {
+                    $this->move([
+                        'type' => StockMovementType::In,
+                        'company_id' => $order->company_id,
+                        'warehouse_id' => $order->warehouse_id,
+                        'product_id' => $item->product_id,
+                        'quantity' => (float) $item->quantity,
+                        'unit_price' => (string) $item->unit_price,
+                        'reference' => $order->number,
+                        'source_type' => 'purchase_order',
+                        'source_id' => (int) $order->id,
+                        'business_key' => $businessKey,
+                        'note' => 'Приём заказа '.$order->number,
+                        'created_by' => $actorId,
+                        'moved_at' => now(),
+                    ]);
+                } catch (QueryException $exception) {
+                    if (StockMovement::query()->where('company_id', $order->company_id)
+                        ->where('business_key', $businessKey)->exists()) {
+                        continue;
+                    }
+
+                    throw $exception;
+                }
             }
 
             $order->status = PurchaseOrderStatus::Received;

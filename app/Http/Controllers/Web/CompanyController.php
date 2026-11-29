@@ -19,6 +19,13 @@ use Illuminate\View\View;
  */
 class CompanyController extends Controller
 {
+    /** ISO 4217-коды из resources/views/partials/currency-select.blade.php. */
+    private const BASE_CURRENCIES = [
+        'USD', 'EUR', 'RUB', 'CNY', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'KZT',
+        'UAH', 'BYN', 'AMD', 'KGS', 'UZS', 'TJS', 'AZN', 'GEL', 'TRY', 'AED',
+        'ILS', 'INR', 'KRW', 'SGD', 'MXN', 'BRL', 'PLN', 'CZK', 'SEK', 'ZAR',
+    ];
+
     public function __construct(
         protected PermissionService $permissions,
         protected AuditService $audit,
@@ -43,9 +50,12 @@ class CompanyController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->normalizeBaseCurrency($request, 'TJS');
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:32', 'unique:companies,code'],
+            'base_currency' => ['required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/', Rule::in(self::BASE_CURRENCIES)],
             // ИНН: ровно 10 (юрлицо) или 12 (физлицо/ИП) цифр
             'inn' => ['nullable', 'string', 'regex:/^\d{10}$|^\d{12}$/'],
             'region' => ['nullable', 'string', 'max:255'],
@@ -105,9 +115,12 @@ class CompanyController extends Controller
 
     public function update(Request $request, Company $company): RedirectResponse
     {
+        $this->normalizeBaseCurrency($request, (string) ($company->base_currency ?: 'TJS'));
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:32', Rule::unique('companies', 'code')->ignore($company->id)],
+            'base_currency' => ['required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/', Rule::in(self::BASE_CURRENCIES)],
             'legal_name' => ['nullable', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:255'],
             'inn' => ['nullable', 'string', 'regex:/^\d{10}$|^\d{12}$/'],
@@ -122,7 +135,7 @@ class CompanyController extends Controller
             'timezone.timezone' => __('Выберите часовой пояс из списка.'),
         ]);
 
-        $keys = ['name', 'code', 'legal_name', 'address', 'inn', 'region', 'timezone', 'phone', 'email', 'is_active'];
+        $keys = ['name', 'code', 'base_currency', 'legal_name', 'address', 'inn', 'region', 'timezone', 'phone', 'email', 'is_active'];
         $old = $company->only($keys);
 
         $company->update($validated);
@@ -181,5 +194,16 @@ class CompanyController extends Controller
         $this->audit->log($request->user(), 'position.deleted', 'position', $position->id, $old, null);
 
         return back()->with('status', __('Должность удалена'));
+    }
+
+    /** Приводим код к верхнему регистру; пустое значение — базовая валюта по умолчанию. */
+    private function normalizeBaseCurrency(Request $request, string $fallback): void
+    {
+        $value = $request->input('base_currency');
+        $request->merge([
+            'base_currency' => is_string($value) && trim($value) !== ''
+                ? strtoupper(trim($value))
+                : $fallback,
+        ]);
     }
 }

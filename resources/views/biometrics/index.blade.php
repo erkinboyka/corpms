@@ -109,7 +109,7 @@
     <div class="table-responsive">
         <table data-record-key="0" class="table table-hover table-vcenter card-table mb-0 crm-thead-sticky">
             <thead>
-                <tr><th scope="col">{{ __('Устройство') }}</th><th scope="col">{{ __('Тип') }}</th><th scope="col">{{ __('Производитель / модель') }}</th><th scope="col">S/N</th><th scope="col">{{ __('Направление') }}</th><th scope="col">{{ __('Статус') }}</th><th scope="col">{{ __('Виден') }}</th><th scope="col">{{ __('Событ. сегодня') }}</th><th scope="col">Enrollment</th><th scope="col"></th></tr>
+                <tr><th scope="col">{{ __('Устройство') }}</th><th scope="col">{{ __('Тип') }}</th><th scope="col">{{ __('Производитель / модель') }}</th><th scope="col">S/N</th><th scope="col">{{ __('Направление') }}</th><th scope="col">{{ __('Статус') }}</th><th scope="col">{{ __('Виден') }}</th><th scope="col">{{ __('Событ. сегодня') }}</th><th scope="col">Enrollment</th><th scope="col">{{ __('Приёмка') }}</th><th scope="col"></th></tr>
             </thead>
             <tbody>
                 @forelse ($devices as $device)
@@ -132,6 +132,16 @@
                         <td class="text-secondary small crm-table-num">{{ $device->last_seen_at?->format('d.m H:i') ?? '—' }}</td>
                         <td class="crm-table-num">{{ $device->events_today }}</td>
                         <td class="text-secondary">{{ $device->enrollments_count }}</td>
+                        <td>
+                            @if ($acceptedDevices->has($device->id))
+                                <span class="crm-chip crm-chip--green"><i class="ti ti-check me-1"></i>{{ __('Принят') }}</span>
+                            @else
+                                <span class="crm-chip crm-chip--orange">{{ __('Не принят') }}</span>
+                                @if ($canManage)
+                                    <button type="button" class="btn btn-sm btn-ghost-secondary mt-1" data-bs-toggle="modal" data-bs-target="#acceptDevice-{{ $device->id }}">{{ __('Принять') }}</button>
+                                @endif
+                            @endif
+                        </td>
                         <td class="text-end text-nowrap">
                             @if ($canManage)
                                 <form method="post" action="{{ route('biometrics.devices.update', $device) }}" class="d-inline" data-submit-guard>
@@ -147,11 +157,44 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="10">@include('partials.empty-state', ['icon' => 'devices', 'title' => __('Устройств нет'), 'text' => __('Зарегистрируйте первое устройство — оно появится в матрице со статусом связи.')])</td></tr>
+                    <tr><td colspan="11">@include('partials.empty-state', ['icon' => 'devices', 'title' => __('Устройств нет'), 'text' => __('Зарегистрируйте первое устройство — оно появится в матрице со статусом связи.')])</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
+
+    @if ($canManage)
+        @foreach ($devices as $device)
+            @unless ($acceptedDevices->has($device->id))
+                <div class="modal modal-blur fade" id="acceptDevice-{{ $device->id }}" tabindex="-1" role="dialog" aria-hidden="true">
+                    <div class="modal-dialog" role="document">
+                        <form class="modal-content" method="post" action="{{ route('biometrics.devices.accept', $device) }}" data-submit-guard>
+                            @csrf
+                            <div class="modal-header"><h5 class="modal-title">{{ __('Приёмка терминала') }} «{{ $device->name }}»</h5></div>
+                            <div class="modal-body">
+                                <div class="crm-form__desc">{{ __('Подтвердите результаты проверки перед вводом устройства в эксплуатацию') }}</div>
+                                <label class="form-check"><input class="form-check-input" type="checkbox" name="checklist[connection]" value="1" required><span class="form-check-label">{{ __('Связь и токен работают') }}</span></label>
+                                <label class="form-check"><input class="form-check-input" type="checkbox" name="checklist[identification]" value="1" required><span class="form-check-label">{{ __('Идентификация сотрудника проверена') }}</span></label>
+                                <label class="form-check"><input class="form-check-input" type="checkbox" name="checklist[test_event]" value="1" required><span class="form-check-label">{{ __('Тестовое событие зафиксировано') }}</span></label>
+                                <div class="crm-form__field mt-3">
+                                    <label class="form-label" for="accept-note-{{ $device->id }}">{{ __('Примечание') }}</label>
+                                    <input type="text" id="accept-note-{{ $device->id }}" name="notes" class="form-control" maxlength="500">
+                                </div>
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="accept-event-{{ $device->id }}">{{ __('Ключ события (для повтора)') }}</label>
+                                    <input type="text" id="accept-event-{{ $device->id }}" name="event_id" class="form-control" maxlength="64">
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn" data-bs-dismiss="modal">{{ __('Отмена') }}</button>
+                                <button type="submit" class="btn btn-primary">{{ __('Принять терминал') }}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            @endunless
+        @endforeach
+    @endif
 </div>
 
 <div class="row g-3">

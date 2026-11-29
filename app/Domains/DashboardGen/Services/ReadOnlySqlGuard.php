@@ -48,7 +48,7 @@ class ReadOnlySqlGuard
             throw new RuntimeException('SQL содержит запрещённую функцию LOAD_FILE.');
         }
 
-        if (!preg_match('/^\s*(select|with)\b/i', $clean)) {
+        if (! preg_match('/^\s*(select|with)\b/i', $clean)) {
             throw new RuntimeException('Разрешены только запросы SELECT/WITH.');
         }
 
@@ -88,6 +88,7 @@ class ReadOnlySqlGuard
         foreach ($rows as $row) {
             if (is_object($row)) {
                 $result[] = get_object_vars($row);
+
                 continue;
             }
 

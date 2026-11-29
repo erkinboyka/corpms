@@ -29,7 +29,47 @@ class AttendanceService
     /** Единый приоритетный слой расчёта (создаётся лениво для прямых new AttendanceService). */
     protected function calculation(): AttendanceCalculationService
     {
-        return $this->calculation ??= new AttendanceCalculationService();
+        return $this->calculation ??= new AttendanceCalculationService;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function windowFor(Employee $employee, Carbon $day, ?WorkSchedule $schedule = null): ?array
+    {
+        return $this->calculation()->shiftWindow($employee, $day, $schedule);
+    }
+
+    /**
+     * HR-03: выход после полуночи относится к ночной смене предыдущего дня,
+     * если в табеле есть незакрытый приход и смена разрешает переход через 00:00.
+     */
+    private function eventDay(Employee $employee, BiometricEvent $event): Carbon
+    {
+        $occurredAt = Carbon::parse($event->occurred_at);
+        $day = $occurredAt->copy()->startOfDay();
+        if ($event->direction !== 'out') {
+            return $day;
+        }
+
+        $previous = $day->copy()->subDay();
+        $open = AttendanceRecord::query()
+            ->where('employee_id', $employee->id)
+            ->whereDate('date', $previous->toDateString())
+            ->whereNotNull('clock_in_at')
+            ->whereNull('clock_out_at')
+            ->first();
+        if ($open === null) {
+            return $day;
+        }
+
+        $window = $this->windowFor($employee, $previous);
+        if ($window === null || $window['crosses_midnight'] !== true) {
+            return $day;
+        }
+        if ($occurredAt->greaterThan($window['end']->copy()->addMinutes(60))) {
+            return $day;
+        }
+
+        return $previous;
     }
 
     /**
@@ -59,7 +99,7 @@ class AttendanceService
 
     private function applyEventOnce(Employee $employee, BiometricEvent $event, ?WorkSchedule $schedule): AttendanceRecord
     {
-        $day = Carbon::parse($event->occurred_at)->startOfDay();
+        $day = $this->eventDay($employee, $event);
         $record = AttendanceRecord::query()
             ->where('employee_id', $employee->id)
             ->where('date', $day)
@@ -70,6 +110,7 @@ class AttendanceService
             ]);
 
         $schedule ??= $this->scheduleFor($employee, $day->toDateString());
+        $window = $this->windowFor($employee, $day, $schedule);
         $override = $this->calculation()->resolve($employee, $day);
 
         if ($event->direction === 'in') {
@@ -95,10 +136,10 @@ class AttendanceService
             if ($override === null) {
                 $record->source = 'biometric';
             }
-            $record->status = $this->statusOnArrival($record->clock_in_at, $schedule, $day, (int) $employee->company_id);
-            $record->late_minutes = $this->lateMinutes($record->clock_in_at, $schedule, $day);
-            $record->scheduled_minutes = $schedule !== null
-                ? (int) $day->copy()->setTimeFromTimeString($schedule->start_time)->diffInMinutes($day->copy()->setTimeFromTimeString($schedule->end_time), true)
+            $record->status = $this->statusOnArrival($record->clock_in_at, $schedule, $day, (int) $employee->company_id, $window);
+            $record->late_minutes = $this->lateMinutes($record->clock_in_at, $schedule, $day, $window);
+            $record->scheduled_minutes = $window !== null
+                ? (int) $window['start']->diffInMinutes($window['end'], true)
                 : 0;
         } else {
             if ($record->clock_out_at !== null) {
@@ -111,16 +152,20 @@ class AttendanceService
             }
 
             $record->clock_out_at = $event->occurred_at;
-            $this->recalculateForDate($record, $schedule, $day);
+            $this->recalculateForDate($record, $schedule, $day, $window);
         }
 
         $record->schedule_snapshot = [
             'work_schedule_id' => $schedule?->id,
-            'start_time' => is_string($schedule?->start_time) ? $schedule->start_time : null,
-            'end_time' => is_string($schedule?->end_time) ? $schedule->end_time : null,
-            'break_start' => is_string($schedule?->break_start) ? $schedule->break_start : null,
-            'break_end' => is_string($schedule?->break_end) ? $schedule->break_end : null,
-            'grace_minutes' => $schedule?->grace_minutes ?? 10,
+            'shift_id' => $window['shift_id'] ?? null,
+            'start_time' => $window !== null ? $window['start']->format('H:i:s') : null,
+            'end_time' => $window !== null ? $window['end']->format('H:i:s') : null,
+            'end_date' => $window !== null ? $window['end']->toDateString() : null,
+            'break_start' => $window !== null && $window['break_start'] !== null ? $window['break_start']->format('H:i:s') : null,
+            'break_end' => $window !== null && $window['break_end'] !== null ? $window['break_end']->format('H:i:s') : null,
+            'grace_minutes' => $window['grace_minutes'] ?? 10,
+            'is_night' => (bool) ($window['is_night'] ?? false),
+            'crosses_midnight' => (bool) ($window['crosses_midnight'] ?? false),
         ];
 
         // Приоритет источников (отпуск, больничный, командировка, APPROVED
@@ -133,8 +178,14 @@ class AttendanceService
     }
 
     /** Статус прихода: выходной / отсутствует график / вовремя / опоздал. */
-    public function statusOnArrival(Carbon $clockIn, ?WorkSchedule $schedule, Carbon $day, ?int $companyId = null): AttendanceStatus
-    {
+    /** @param array<string, mixed>|null $window */
+    public function statusOnArrival(
+        Carbon $clockIn,
+        ?WorkSchedule $schedule,
+        Carbon $day,
+        ?int $companyId = null,
+        ?array $window = null,
+    ): AttendanceStatus {
         if ($this->isDayOff($day, $companyId ?? $schedule?->company_id, $schedule)) {
             return AttendanceStatus::Weekend;
         }
@@ -143,9 +194,10 @@ class AttendanceService
             return AttendanceStatus::Present;
         }
 
-        $late = $this->lateMinutes($clockIn, $schedule, $day);
+        $window ??= $this->calculation()->windowForSchedule($day, $schedule);
+        $late = $this->lateMinutes($clockIn, $schedule, $day, $window);
 
-        return $late > ($schedule->grace_minutes ?? 10)
+        return $late > ($window['grace_minutes'] ?? 10)
             ? AttendanceStatus::Late
             : AttendanceStatus::OnTime;
     }
@@ -155,19 +207,22 @@ class AttendanceService
     {
         $day = Carbon::parse($record->date)->startOfDay();
         $schedule ??= $this->scheduleFor($record->employee, $day->toDateString());
-        $this->recalculateForDate($record, $schedule, $day);
+        $this->recalculateForDate($record, $schedule, $day, $this->windowFor($record->employee, $day, $schedule));
         $record->save();
 
         return $record;
     }
 
-    public function recalculateForDate(AttendanceRecord $record, ?WorkSchedule $schedule, Carbon $day): void
+    /** @param array<string, mixed>|null $window */
+    public function recalculateForDate(AttendanceRecord $record, ?WorkSchedule $schedule, Carbon $day, ?array $window = null): void
     {
-        $this->recalculateRaw($record, $schedule, $day);
+        $window ??= $this->windowFor($record->employee, $day, $schedule);
+        $this->recalculateRaw($record, $schedule, $day, $window);
         $this->calculation()->applyTo($record, $day);
     }
 
-    protected function recalculateRaw(AttendanceRecord $record, ?WorkSchedule $schedule, Carbon $day): void
+    /** @param array<string, mixed>|null $window */
+    protected function recalculateRaw(AttendanceRecord $record, ?WorkSchedule $schedule, Carbon $day, ?array $window = null): void
     {
         $zero = static function (AttendanceRecord $r) {
             $r->late_minutes = 0;
@@ -203,10 +258,19 @@ class AttendanceService
             return;
         }
 
-        $scheduledStart = $day->copy()->setTimeFromTimeString($schedule->start_time);
-        $scheduledEnd = $day->copy()->setTimeFromTimeString($schedule->end_time);
+        $window ??= $this->calculation()->windowForSchedule($day, $schedule);
+        if ($window === null) {
+            $zero($record);
+            $record->worked_minutes = (int) $record->clock_in_at->diffInMinutes($record->clock_out_at, true);
+            $record->status = AttendanceStatus::Present;
 
-        $record->late_minutes = $this->lateMinutes($record->clock_in_at, $schedule, $day);
+            return;
+        }
+
+        $scheduledStart = $window['start'];
+        $scheduledEnd = $window['end'];
+
+        $record->late_minutes = $this->lateMinutes($record->clock_in_at, $schedule, $day, $window);
         $record->scheduled_minutes = (int) $scheduledStart->diffInMinutes($scheduledEnd, true);
 
         $record->early_leave_minutes = $record->clock_out_at->lt($scheduledEnd)
@@ -217,7 +281,7 @@ class AttendanceService
             ? (int) $scheduledEnd->diffInMinutes($record->clock_out_at, true)
             : 0;
 
-        $breakMinutes = $this->breakMinutes($schedule, $day);
+        $breakMinutes = $this->breakMinutes($schedule, $day, $window);
         $span = (int) $record->clock_in_at->diffInMinutes($record->clock_out_at, true);
         $record->break_minutes = $breakMinutes;
         $record->worked_minutes = $span >= $breakMinutes
@@ -235,15 +299,22 @@ class AttendanceService
         }
     }
 
-    public function lateMinutes(Carbon $clockIn, ?WorkSchedule $schedule, Carbon $day): int
+    /** @param array<string, mixed>|null $window */
+    public function lateMinutes(Carbon $clockIn, ?WorkSchedule $schedule, Carbon $day, ?array $window = null): int
     {
         if ($schedule === null || is_string($schedule->start_time) === false) {
             return 0;
         }
 
-        $scheduledStart = $day->copy()->setTimeFromTimeString($schedule->start_time);
+        $window ??= $this->calculation()->windowForSchedule($day, $schedule);
+        if ($window === null) {
+            return 0;
+        }
 
-        if ($clockIn->lessThanOrEqualTo($scheduledStart->copy()->addMinutes($schedule->grace_minutes ?? 10))) {
+        $scheduledStart = $window['start'];
+        $grace = (int) ($window['grace_minutes'] ?? 10);
+
+        if ($clockIn->lessThanOrEqualTo($scheduledStart->copy()->addMinutes($grace))) {
             return 0;
         }
 
@@ -294,15 +365,18 @@ class AttendanceService
         );
     }
 
-    protected function breakMinutes(?WorkSchedule $schedule, Carbon $day): int
+    /** @param array<string, mixed>|null $window */
+    protected function breakMinutes(?WorkSchedule $schedule, Carbon $day, ?array $window = null): int
     {
-        if ($schedule?->break_start === null || $schedule->break_end === null) {
+        if ($schedule === null) {
             return 0;
         }
 
-        $start = $day->copy()->setTimeFromTimeString($schedule->break_start);
-        $end = $day->copy()->setTimeFromTimeString($schedule->break_end);
+        $window ??= $this->calculation()->windowForSchedule($day, $schedule);
+        if ($window === null || $window['break_start'] === null || $window['break_end'] === null) {
+            return 0;
+        }
 
-        return max(0, (int) $start->diffInMinutes($end, true));
+        return max(0, (int) $window['break_start']->diffInMinutes($window['break_end'], true));
     }
 }

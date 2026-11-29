@@ -16,9 +16,9 @@ use App\Shared\Enums\MarketingRecipientStatus;
 use App\Support\NumberGenerator;
 use App\Support\TenantGuard;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -260,13 +260,13 @@ final class MarketingCampaignService
 
     /**
      * @param  array<mixed>  $ids
-     * @return \Illuminate\Database\Eloquent\Collection<int, CrmClient>
+     * @return Collection<int, CrmClient>
      */
-    private function clients(int $companyId, array $ids): \Illuminate\Database\Eloquent\Collection
+    private function clients(int $companyId, array $ids): Collection
     {
         $ids = array_values(array_unique(array_map(static fn ($id): int => (int) $id, $ids)));
         if ($ids === []) {
-            return new \Illuminate\Database\Eloquent\Collection();
+            return new Collection;
         }
 
         $clients = CrmClient::query()->where('company_id', $companyId)->whereIn('id', $ids)->get();
@@ -277,8 +277,8 @@ final class MarketingCampaignService
         return $clients;
     }
 
-    /** @param \Illuminate\Database\Eloquent\Collection<int, CrmClient> $clients */
-    private function syncRecipients(MarketingCampaign $campaign, \Illuminate\Database\Eloquent\Collection $clients): void
+    /** @param Collection<int, CrmClient> $clients */
+    private function syncRecipients(MarketingCampaign $campaign, Collection $clients): void
     {
         $campaign->recipients()->delete();
         foreach ($clients as $client) {

@@ -59,6 +59,17 @@ class FinInvoice extends Model
         return $this->belongsTo(SalesOrder::class, 'sales_order_id');
     }
 
+    /** PROC-01: счёт поставщика привязан к закупке через purchase_order_id. */
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class, 'purchase_order_id');
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id');
+    }
+
     public function paidAmount(): float
     {
         return (float) $this->payments()->sum('amount');

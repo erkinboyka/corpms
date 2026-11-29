@@ -7,6 +7,7 @@ namespace App\Domains\Onboarding\Services;
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\Documents\Services\DocumentService;
 use App\Domains\Lms\Services\LmsService;
+use App\Domains\Notifications\Services\NotificationService;
 use App\Domains\Tasks\Services\TaskService;
 use App\Models\Document;
 use App\Models\DocumentCategory;
@@ -14,6 +15,7 @@ use App\Models\Employee;
 use App\Models\EmployeeRole;
 use App\Models\LmsCourse;
 use App\Models\OnboardingAccessGrant;
+use App\Models\OnboardingEvent;
 use App\Models\OnboardingFlow;
 use App\Models\OnboardingStep;
 use App\Models\Role;
@@ -22,8 +24,10 @@ use App\Models\User;
 use App\Shared\Enums\EmployeeStatus;
 use App\Shared\Enums\OnboardingFlowStatus;
 use App\Shared\Enums\OnboardingStepStatus;
+use App\Support\Concurrency;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -48,19 +52,29 @@ class OnboardingOrchestrator
         protected LmsService $lms,
         protected TaskService $tasks,
         protected PermissionService $permissions,
+        protected NotificationService $notifications,
     ) {}
 
     /**
      * Создать поток ровно один раз. Повторный вызов возвращает тот же поток
      * и не перезаписывает выбранные курсы/роли.
      *
-     * @param  array<string,mixed>  $options
+     * @param  array<string,mixed>  $options  выбранные курсы/роли/заголовок задачи
+     *
+     * ONB-01: event_id включает явный replay; повтор возвращает сохранённый
+     * поток, не создавая документ/курс/задачу/роли повторно.
      */
-    public function start(Employee $employee, User $actor, array $options = []): OnboardingFlow
+    public function start(Employee $employee, User $actor, array $options = [], ?string $eventId = null): OnboardingFlow
     {
         $author = $this->actorEmployee($actor);
         TenantGuard::ensureEmployee($employee, $author);
 
+        return $this->replayFlow($author->company_id, $eventId, 'start', null, fn (): OnboardingFlow => $this->startInternal($employee, $actor, $author, $options));
+    }
+
+    /** @param array<string,mixed> $options */
+    private function startInternal(Employee $employee, User $actor, Employee $author, array $options): OnboardingFlow
+    {
         $payload = $this->normalizeOptions($options);
 
         $flow = DB::transaction(function () use ($employee, $actor, $author, $payload): OnboardingFlow {
@@ -89,7 +103,15 @@ class OnboardingOrchestrator
                 $this->audit->log($actor, 'onboarding.started', 'onboarding_flow', $flow->id, null, [
                     'employee_id' => $employee->id,
                     'steps' => self::STEPS,
-                ]);
+                ], null, (int) $flow->company_id);
+                $this->notifications->notify(
+                    $author,
+                    'onboarding.started',
+                    __('Онбординг запущен'),
+                    __('Поток #').$flow->id.' · '.$employee->employee_no,
+                    $flow,
+                    NotificationService::CHANNEL_APP,
+                );
             }
 
             return $flow;
@@ -99,9 +121,16 @@ class OnboardingOrchestrator
     }
 
     /** Выполнить все незавершённые шаги по порядку. */
-    public function run(OnboardingFlow $flow, User $actor): OnboardingFlow
+    public function run(OnboardingFlow $flow, User $actor, ?string $eventId = null): OnboardingFlow
     {
         $author = $this->actorEmployee($actor);
+        TenantGuard::ensure($flow, $author);
+
+        return $this->replayFlow($flow->company_id, $eventId, 'run', null, fn (): OnboardingFlow => $this->runInternal($flow, $actor, $author));
+    }
+
+    private function runInternal(OnboardingFlow $flow, User $actor, Employee $author): OnboardingFlow
+    {
         TenantGuard::ensure($flow, $author);
         TenantGuard::ensureEmployee($flow->employee()->firstOrFail(), $author);
 
@@ -160,7 +189,15 @@ class OnboardingOrchestrator
                 $this->audit->log($actor, 'onboarding.step_failed', 'onboarding_flow', $flow->id, null, [
                     'step' => $step->key,
                     'error' => mb_substr($e->getMessage(), 0, 255),
-                ]);
+                ], null, (int) $flow->company_id);
+                $this->notifications->notify(
+                    $author,
+                    'onboarding.step_failed',
+                    __('Шаг онбординга требует внимания'),
+                    __('Поток #').$flow->id.' · '.$step->key,
+                    $flow,
+                    NotificationService::CHANNEL_APP,
+                );
                 break;
             }
         }
@@ -176,7 +213,15 @@ class OnboardingOrchestrator
                 $flow->save();
                 $this->audit->log($actor, 'onboarding.completed', 'onboarding_flow', $flow->id, null, [
                     'employee_id' => $flow->employee_id,
-                ]);
+                ], null, (int) $flow->company_id);
+                $this->notifications->notify(
+                    $author,
+                    'onboarding.completed',
+                    __('Онбординг завершён'),
+                    __('Поток #').$flow->id.' · '.$flow->employee_id,
+                    $flow,
+                    NotificationService::CHANNEL_APP,
+                );
             }
         }
 
@@ -188,7 +233,7 @@ class OnboardingOrchestrator
      *
      * @param  array<string,mixed>  $options  исправленные курсы/роли/заголовок задачи
      */
-    public function retry(OnboardingFlow $flow, string $key, User $actor, array $options = []): OnboardingFlow
+    public function retry(OnboardingFlow $flow, string $key, User $actor, array $options = [], ?string $eventId = null): OnboardingFlow
     {
         if (! in_array($key, self::STEPS, true)) {
             throw new InvalidArgumentException('Неизвестный шаг онбординга');
@@ -197,6 +242,12 @@ class OnboardingOrchestrator
         $author = $this->actorEmployee($actor);
         TenantGuard::ensure($flow, $author);
 
+        return $this->replayFlow($flow->company_id, $eventId, 'retry', $key, fn (): OnboardingFlow => $this->retryInternal($flow, $key, $actor, $author, $options));
+    }
+
+    /** @param array<string,mixed> $options */
+    private function retryInternal(OnboardingFlow $flow, string $key, User $actor, Employee $author, array $options): OnboardingFlow
+    {
         if ($options !== []) {
             $patch = [];
 
@@ -234,11 +285,16 @@ class OnboardingOrchestrator
     }
 
     /** Отозвать только роли, выданные этим потоком. */
-    public function revoke(OnboardingFlow $flow, User $actor): OnboardingFlow
+    public function revoke(OnboardingFlow $flow, User $actor, ?string $eventId = null): OnboardingFlow
     {
         $author = $this->actorEmployee($actor);
         TenantGuard::ensure($flow, $author);
 
+        return $this->replayFlow($flow->company_id, $eventId, 'revoke', null, fn (): OnboardingFlow => $this->revokeInternal($flow, $actor, $author));
+    }
+
+    private function revokeInternal(OnboardingFlow $flow, User $actor, Employee $author): OnboardingFlow
+    {
         DB::transaction(function () use ($flow, $actor, $author): void {
             $locked = OnboardingFlow::query()->whereKey($flow->id)->lockForUpdate()->firstOrFail();
             TenantGuard::ensure($locked, $author);
@@ -265,7 +321,15 @@ class OnboardingOrchestrator
 
             $this->audit->log($actor, 'onboarding.access_revoked', 'onboarding_flow', $locked->id, null, [
                 'employee_id' => $locked->employee_id,
-            ]);
+            ], null, (int) $locked->company_id);
+            $this->notifications->notify(
+                $author,
+                'onboarding.access_revoked',
+                __('Доступы онбординга отозваны'),
+                __('Поток #').$locked->id,
+                $locked,
+                NotificationService::CHANNEL_APP,
+            );
         });
 
         $this->permissions->forget();
@@ -449,6 +513,84 @@ class OnboardingOrchestrator
         $this->permissions->forget();
 
         return ['role_slugs' => $slugs, 'role_ids' => $roleIds];
+    }
+
+    /**
+     * ONB-01: явный replay по (компания, event_id). Результат сохраняется как
+     * компактный flow_id/status; повтор не выполняет побочные эффекты.
+     */
+    private function replayFlow(int $companyId, ?string $eventId, string $operation, ?string $stepKey, callable $callback): OnboardingFlow
+    {
+        $eventId = $eventId === null ? null : trim($eventId);
+        if ($eventId === null || $eventId === '') {
+            return $callback();
+        }
+        if (mb_strlen($eventId) > 120) {
+            throw new InvalidArgumentException('Слишком длинный event_id онбординга');
+        }
+
+        $existing = OnboardingEvent::query()
+            ->where('company_id', $companyId)
+            ->where('event_id', $eventId)
+            ->first();
+
+        if ($existing === null) {
+            try {
+                $flow = DB::transaction(function () use ($companyId, $eventId, $operation, $stepKey, $callback): OnboardingFlow {
+                    $flow = $callback();
+                    OnboardingEvent::query()->create([
+                        'company_id' => $companyId,
+                        'event_id' => $eventId,
+                        'flow_id' => $flow->id,
+                        'operation' => $operation,
+                        'step_key' => $stepKey,
+                        'result' => [
+                            'flow_id' => $flow->id,
+                            'status' => $flow->status->value,
+                        ],
+                    ]);
+
+                    return $flow;
+                });
+            } catch (QueryException $exception) {
+                if (! Concurrency::isUniqueViolation($exception)) {
+                    throw $exception;
+                }
+
+                $existing = OnboardingEvent::query()
+                    ->where('company_id', $companyId)
+                    ->where('event_id', $eventId)
+                    ->firstOrFail();
+            }
+        }
+
+        if (isset($flow)) {
+            return $flow->load('steps', 'grants');
+        }
+
+        $flowId = (int) ($existing->result['flow_id'] ?? 0);
+        $flow = OnboardingFlow::query()
+            ->where('company_id', $companyId)
+            ->whereKey($flowId)
+            ->firstOrFail();
+
+        if ($existing->replayed_at === null) {
+            $existing->replayed_at = now();
+            $existing->save();
+        }
+
+        $this->audit->log(
+            null,
+            'onboarding.event_replayed',
+            'onboarding_flow',
+            $flow->id,
+            ['event_id' => $eventId],
+            ['operation' => $existing->operation, 'step_key' => $existing->step_key],
+            null,
+            $companyId,
+        );
+
+        return $flow->load('steps', 'grants');
     }
 
     /** @param array<string,mixed> $options

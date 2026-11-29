@@ -10,11 +10,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\ScheduleAssignment;
+use App\Models\ScheduleShift;
 use App\Models\WorkSchedule;
 use App\Shared\Enums\PermissionScope;
 use App\Support\EnumLabels;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -43,7 +45,7 @@ class ScheduleController extends Controller
         // company_id null → выборка IS NULL (безопаснее, чем пустой or-вариант нефильтра)
         $schedules = WorkSchedule::query()
             ->where('company_id', $me?->company_id)
-            ->with('company')
+            ->with(['company', 'shifts'])
             ->orderBy('name')
             ->get();
         $canManage = $this->permissions->check($request->user(), 'schedules.manage');
@@ -52,7 +54,7 @@ class ScheduleController extends Controller
     }
 
     /** @param array<mixed> $days
-     *  @return array<int, int>
+     * @return array<int, int>
      */
     private function normalizeWorkDays(array $days): array
     {
@@ -165,6 +167,7 @@ class ScheduleController extends Controller
             TenantGuard::ensureReference('employees', (int) $employeeId, $me, __('Сотрудник из другой компании'));
 
             ScheduleAssignment::create([
+                'company_id' => $me->company_id,
                 'work_schedule_id' => $validated['work_schedule_id'],
                 'employee_id' => $employeeId,
                 'effective_from' => $validated['effective_from'],
@@ -178,6 +181,29 @@ class ScheduleController extends Controller
         ]);
 
         return back()->with('status', __('График назначен (п.21 ТЗ)'));
+    }
+
+    /** HR-03: смена/ночной шаблон внутри графика. */
+    public function storeShift(Request $request, WorkSchedule $schedule): RedirectResponse
+    {
+        TenantGuard::ensure($schedule, $request->user()->employee);
+
+        $validated = $request->validate([
+            'day_of_week' => ['nullable', 'integer', 'between:1,7', 'required_without:date'],
+            'date' => ['nullable', 'date', 'required_without:day_of_week'],
+            'start_time' => ['required', 'date_format:H:i:s'],
+            'end_time' => ['required', 'date_format:H:i:s'],
+            'break_start' => ['nullable', 'date_format:H:i:s'],
+            'break_end' => ['nullable', 'date_format:H:i:s'],
+            'is_night' => ['sometimes', 'boolean'],
+            'crosses_midnight' => ['sometimes', 'boolean'],
+        ]);
+
+        $shift = ScheduleShift::create($validated + ['work_schedule_id' => $schedule->id]);
+
+        $this->audit->log($request->user(), 'schedule.shift_created', 'schedule_shift', (int) $shift->id, null, $validated);
+
+        return back()->with('status', __('Смена добавлена'));
     }
 
     /* ---------------- праздники ---------------- */
@@ -266,7 +292,7 @@ class ScheduleController extends Controller
         $year = (int) ($request->input('year') ?? now()->year);
         $month = (int) ($request->input('month') ?? now()->month);
         $month = max(1, min(12, $month));
-        $monthStart = \Carbon\Carbon::create($year, $month, 1)->startOfDay();
+        $monthStart = Carbon::create($year, $month, 1)->startOfDay();
         $monthEnd = $monthStart->copy()->endOfMonth();
 
         $calendarLeaves = (clone $baseQuery)
@@ -424,7 +450,7 @@ class ScheduleController extends Controller
         $holidays = Holiday::query()->where(fn ($query) => $query->where('company_id', $me->company_id)->orWhereNull('company_id'))
             ->whereYear('date', $year)->orderBy('date')->get();
 
-        $monthStart = \Carbon\Carbon::create($year, $month, 1)->startOfDay();
+        $monthStart = Carbon::create($year, $month, 1)->startOfDay();
         $monthEnd = $monthStart->copy()->endOfMonth();
         $leaves = LeaveRequest::query()
             ->where('employee_id', $me->id)

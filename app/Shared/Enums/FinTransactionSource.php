@@ -10,4 +10,5 @@ enum FinTransactionSource: string
     case InvoicePayment = 'invoice_payment';
     case PurchaseObligationPayment = 'purchase_obligation_payment';
     case SaleRefund = 'sale_refund';
+    case SupplierInvoicePayment = 'supplier_invoice_payment';
 }

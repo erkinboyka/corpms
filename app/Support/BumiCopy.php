@@ -215,5 +215,4 @@ final class BumiCopy
         'Диктовка' => 'dictation',
         'Ты меня позвал? Я на связи.' => 'pokeQuestion',
     ];
-
 }

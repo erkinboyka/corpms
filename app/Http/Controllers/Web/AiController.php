@@ -85,6 +85,9 @@ class AiController extends Controller
                 'blocks' => $payload['blocks'],
                 'assignees' => $this->taskAssignees($me, collect($payload['blocks'])->contains('type', 'task_draft')),
             ])->render(),
+            'local_only' => (bool) ($payload['local_only'] ?? false),
+            'action_plan_id' => $payload['action_plan_id'] ?? null,
+            'approval_url' => $payload['approval_url'] ?? null,
         ]);
     }
 

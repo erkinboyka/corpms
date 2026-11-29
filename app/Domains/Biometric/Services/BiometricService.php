@@ -16,6 +16,8 @@ use Illuminate\Support\Str;
  */
 class BiometricService
 {
+    public function __construct(protected ?TerminalAcceptanceService $acceptances = null) {}
+
     /** Регистрирует устройство и возвращает новый токен один раз. */
     public function registerDevice(array $attributes): array
     {
@@ -44,6 +46,15 @@ class BiometricService
         $device = BiometricDevice::query()->where('api_token_hash', $hash)->first();
         if ($device === null || $device->status === DeviceStatus::Disabled) {
             return null;
+        }
+
+        // HR-03: на хосте, где приёмка обязательна, непренятый терминал не
+        // допускается к событиям. По умолчанию проверка выключена для legacy.
+        if (config('corpms.hr.require_terminal_acceptance', false)) {
+            $acceptances = $this->acceptances ?? app(TerminalAcceptanceService::class);
+            if (! $acceptances->isAccepted($device)) {
+                return null;
+            }
         }
 
         // Обновляем время последнего запроса только для разрешённых устройств.

@@ -10,12 +10,12 @@ use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\ScheduleAssignment;
+use App\Models\ScheduleShift;
 use App\Models\WorkSchedule;
 use App\Shared\Enums\AttendanceSource;
 use App\Shared\Enums\AttendanceStatus;
 use App\Shared\Enums\AttendanceWorkType;
 use App\Shared\Enums\LeaveStatus;
-use App\Shared\Enums\LeaveType;
 use App\Shared\Enums\OffsiteRequestStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -139,6 +139,7 @@ class AttendanceCalculationService
         $date = $day->toDateString();
         $assigned = ScheduleAssignment::query()
             ->where('employee_id', $employee->id)
+            ->where(fn ($query) => $query->where('company_id', $employee->company_id)->orWhereNull('company_id'))
             ->where('effective_from', '<=', $date)
             ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $date))
             ->orderByDesc('effective_from')
@@ -147,12 +148,86 @@ class AttendanceCalculationService
         return WorkSchedule::find($assigned ?? $employee->work_schedule_id);
     }
 
-    /** Календарь выходных с учётом рабочих дней графика и «работающих» праздников. */
+    /**
+     * Окно рабочей смены на конкретную дату: точечная смена (date) имеет
+     * приоритет над недельным шаблоном (day_of_week), затем — часы графика.
+     *
+     * @return array{schedule_id: int, shift_id: int|null, start: Carbon, end: Carbon, break_start: Carbon|null, break_end: Carbon|null, grace_minutes: int, is_night: bool, crosses_midnight: bool}|null
+     */
+    public function shiftWindow(Employee $employee, CarbonInterface $day, ?WorkSchedule $schedule = null): ?array
+    {
+        $schedule ??= $this->scheduleFor($employee, $day);
+
+        return $this->windowForSchedule($day, $schedule);
+    }
+
+    /** @return array{schedule_id: int, shift_id: int|null, start: Carbon, end: Carbon, break_start: Carbon|null, break_end: Carbon|null, grace_minutes: int, is_night: bool, crosses_midnight: bool}|null */
+    public function windowForSchedule(CarbonInterface $day, ?WorkSchedule $schedule): ?array
+    {
+        if ($schedule === null) {
+            return null;
+        }
+
+        $base = Carbon::parse($day)->startOfDay();
+        $shift = $this->shiftFor($day, $schedule);
+
+        $crosses = (bool) ($shift?->crosses_midnight ?? false);
+        $start = $base->copy()->setTimeFromTimeString((string) ($shift?->start_time ?? $schedule->start_time));
+        $end = $base->copy()->setTimeFromTimeString((string) ($shift?->end_time ?? $schedule->end_time));
+        if ($crosses && $end->lessThanOrEqualTo($start)) {
+            $end->addDay();
+        }
+
+        $breakStart = $shift?->break_start ?? $schedule->break_start;
+        $breakEnd = $shift?->break_end ?? $schedule->break_end;
+        $breakStartCarbon = $breakStart !== null && $breakStart !== ''
+            ? $base->copy()->setTimeFromTimeString((string) $breakStart)
+            : null;
+        $breakEndCarbon = $breakEnd !== null && $breakEnd !== ''
+            ? $base->copy()->setTimeFromTimeString((string) $breakEnd)
+            : null;
+        if ($breakStartCarbon !== null && $breakEndCarbon !== null && $breakEndCarbon->lessThanOrEqualTo($breakStartCarbon)) {
+            $breakEndCarbon->addDay();
+        }
+
+        return [
+            'schedule_id' => (int) $schedule->id,
+            'shift_id' => $shift?->id !== null ? (int) $shift->id : null,
+            'start' => $start,
+            'end' => $end,
+            'break_start' => $breakStartCarbon,
+            'break_end' => $breakEndCarbon,
+            'grace_minutes' => (int) ($schedule->grace_minutes ?? 10),
+            'is_night' => (bool) ($shift?->is_night ?? false),
+            'crosses_midnight' => $crosses,
+        ];
+    }
+
+    /** Точечная смена перекрывает шаблон дня недели. */
+    private function shiftFor(CarbonInterface $day, WorkSchedule $schedule): ?ScheduleShift
+    {
+        $base = Carbon::parse($day)->startOfDay();
+
+        return ScheduleShift::query()
+            ->where('work_schedule_id', $schedule->id)
+            ->whereDate('date', $base->toDateString())
+            ->first()
+            ?? ScheduleShift::query()
+                ->where('work_schedule_id', $schedule->id)
+                ->whereNull('date')
+                ->where('day_of_week', $base->dayOfWeekIso)
+                ->first();
+    }
+
+    /** Календарь выходных с учётом рабочих дней графика, смен и «работающих» праздников. */
     public function isDayOffFor(CarbonInterface $day, ?int $companyId = null, ?WorkSchedule $schedule = null): bool
     {
-        $nonWorking = $schedule !== null
-            ? ! $schedule->isWorkingDay($day)
-            : in_array((int) $day->dayOfWeekIso, [6, 7], true);
+        $shift = $schedule !== null ? $this->shiftFor($day, $schedule) : null;
+        $nonWorking = $shift !== null
+            ? false
+            : ($schedule !== null
+                ? ! $schedule->isWorkingDay($day)
+                : in_array((int) $day->dayOfWeekIso, [6, 7], true));
 
         // Праздник с is_day_off=false («работает») перекрывает выходной по графику.
         if ($this->holidayExists($day, $companyId, false)) {

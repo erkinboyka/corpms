@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Shared\Enums\CrmDealStage;
 use App\Shared\Enums\CrmAssignmentStrategy;
+use App\Shared\Enums\CrmDealStage;
 use App\Shared\Enums\CrmPipelineFieldType;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;

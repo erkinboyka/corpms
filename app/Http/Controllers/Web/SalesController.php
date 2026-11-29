@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Web;
 use App\Domains\Sales\Services\SalesService;
 use App\Http\Controllers\Controller;
 use App\Models\CrmClient;
+use App\Models\Employee;
 use App\Models\FinAccount;
 use App\Models\FinCategory;
 use App\Models\Product;
@@ -18,6 +19,7 @@ use App\Shared\Enums\FinDirection;
 use App\Shared\Enums\FinPaymentMethod;
 use App\Shared\Enums\SalesOrderStatus;
 use App\Shared\Enums\SalesQuoteStatus;
+use App\Shared\Enums\SalesReturnStatus;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
 use Illuminate\Http\RedirectResponse;
@@ -116,7 +118,10 @@ final class SalesController extends Controller
     public function returnsIndex(Request $request): View
     {
         return view('sales.returns.index', [
-            'returns' => $this->sales->returns($this->companyId($request), $request->only(['status', 'page', 'per_page'])),
+            'returns' => $this->sales->returns($this->companyId($request), $request->only(['status', 'q', 'page', 'per_page'])),
+            'status' => (string) $request->query('status', ''),
+            'search' => (string) $request->query('q', ''),
+            'statuses' => SalesReturnStatus::cases(),
             'canManage' => $this->permissions->check($request->user(), 'sales.manage'),
         ]);
     }
@@ -195,10 +200,10 @@ final class SalesController extends Controller
         return back()->with('status', __('Возврат отменён'));
     }
 
-    private function me(Request $request): \App\Models\Employee
+    private function me(Request $request): Employee
     {
         $employee = $request->user()?->employee;
-        \assert($employee instanceof \App\Models\Employee && $employee->company_id !== null);
+        \assert($employee instanceof Employee && $employee->company_id !== null);
 
         return $employee;
     }

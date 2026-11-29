@@ -19,7 +19,10 @@ final class OutboundEndpointGuard
 
     private const RESERVED_EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org'];
 
-    public static function isAllowed(string $url): bool
+    /**
+     * @param  array<int, string>|null  $allowedHosts  явный allowlist (например, из fx.php); null — integrations.webhook
+     */
+    public static function isAllowed(string $url, ?array $allowedHosts = null): bool
     {
         $parts = parse_url($url);
         if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
@@ -45,7 +48,7 @@ final class OutboundEndpointGuard
             return false;
         }
 
-        $allowed = self::allowedHosts();
+        $allowed = self::allowedHosts($allowedHosts);
         if ($allowed === [] || ! self::hostMatches($host, $allowed)) {
             return false;
         }
@@ -53,10 +56,15 @@ final class OutboundEndpointGuard
         return self::isReservedHost($host) || self::resolvesToPublicAddresses($host);
     }
 
-    /** @return array<int, string> */
-    public static function allowedHosts(): array
+    /**
+     * @param  array<int, string>|string|null  $configured  явный список хостов; null — конфиг webhook'ов
+     * @return array<int, string>
+     */
+    public static function allowedHosts(array|string|null $configured = null): array
     {
-        $configured = config('integrations.webhook.allowed_hosts', []);
+        if ($configured === null) {
+            $configured = config('integrations.webhook.allowed_hosts', []);
+        }
         if (is_array($configured)) {
             $hosts = $configured;
         } else {

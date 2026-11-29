@@ -70,6 +70,88 @@
     </div>
 </div>
 
+@if ($canManage && in_array($period->status->value, ['draft', 'calculated'], true))
+    <div class="card mb-3">
+        <div class="card-header">
+            <h2 class="card-title bm-section-title">{{ __('Налоговые данные документа (REG-01)') }}</h2>
+            <span class="crm-chip ms-auto">{{ __('без авто-расчёта') }}</span>
+        </div>
+        <div class="card-body">
+            <div class="text-secondary small mb-3">
+                {{ __('Юрисдикция') }}: {{ config('corpms.payroll.jurisdiction') }} ·
+                {{ __('Валюта') }}: {{ config('corpms.payroll.currency') }} ·
+                {{ __('Ставка сохраняется справочно, сумма берётся из документа и не пересчитывается') }}
+            </div>
+            <form method="post" action="{{ route('payroll.tax-data.store', $period) }}" class="row g-3" data-submit-guard>
+                @csrf
+                <div class="col-md-3">
+                    <label class="form-label">{{ __('Сотрудник') }}<span class="req">*</span></label>
+                    <select name="employee_id" class="form-select" required>
+                        <option value="">{{ __('Выберите') }}</option>
+                        @foreach ($taxEmployees as $taxEmployee)
+                            <option value="{{ $taxEmployee->id }}">{{ $taxEmployee->last_name }} {{ $taxEmployee->first_name }} ({{ $taxEmployee->employee_no }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">{{ __('Компонент удержания') }}<span class="req">*</span></label>
+                    <select name="component_id" class="form-select" required>
+                        <option value="">{{ __('Выберите') }}</option>
+                        @foreach ($taxComponents as $taxComponent)
+                            <option value="{{ $taxComponent->id }}">{{ $taxComponent->code }} — {{ $taxComponent->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">{{ __('Ставка, % (справочно)') }}</label>
+                    <input name="rate" type="number" step="0.01" min="0" max="100" class="form-control" value="{{ old('rate') }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">{{ __('Сумма') }}<span class="req">*</span></label>
+                    <input name="amount" type="number" step="0.01" min="0" class="form-control" value="{{ old('amount') }}" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">{{ __('Примечание') }}</label>
+                    <input name="note" class="form-control" maxlength="255" value="{{ old('note') }}">
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-primary btn-sm" @if ($taxComponents->isEmpty()) disabled @endif>
+                        <i class="ti ti-file-plus me-1"></i>{{ __('Сохранить данные документа') }}
+                    </button>
+                    @if ($taxComponents->isEmpty())
+                        <span class="text-secondary small ms-2">{{ __('Сначала создайте удержание с расчётом «Вручную» на странице окладов') }}</span>
+                    @endif
+                </div>
+            </form>
+
+            @if ($taxData->isNotEmpty())
+                <div class="table-responsive mt-3">
+                    <table class="table table-sm card-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>{{ __('Сотрудник') }}</th><th>{{ __('Компонент') }}</th>
+                                <th class="text-end">{{ __('Ставка') }}</th><th class="text-end">{{ __('Сумма') }}</th>
+                                <th>{{ __('Источник') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($taxData as $datum)
+                                <tr>
+                                    <td>{{ $datum->employee?->last_name }} {{ $datum->employee?->first_name }}</td>
+                                    <td>{{ $datum->component?->code }}</td>
+                                    <td class="text-end">{{ $datum->rate === null ? '—' : number_format((float) $datum->rate, 2, ',', ' ') }}</td>
+                                    <td class="text-end">{{ number_format((float) $datum->amount, 2, ',', ' ') }}</td>
+                                    <td class="text-secondary small">{{ $datum->providedBy?->name ?? '—' }} · {{ $datum->provided_at?->format('d.m.Y H:i') ?? '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    </div>
+@endif
+
 @if ($period->status->value === 'draft' && $lines->isEmpty())
     <div class="card">
         <div class="crm-empty">

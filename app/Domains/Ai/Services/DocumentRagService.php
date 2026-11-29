@@ -272,6 +272,7 @@ class DocumentRagService
                 if (count($chunk->embedding) !== $queryDimensions
                     || (string) ($chunk->embedding_model ?? '') !== $activeModel) {
                     $skipped++;
+
                     continue;
                 }
 

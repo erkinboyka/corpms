@@ -103,6 +103,7 @@ final class IdempotencyService
         foreach ($data as $key => $value) {
             if (is_string($key) && preg_match('/token|secret|password|api[_-]?key|credential/iu', $key) === 1) {
                 $data[$key] = $value === null || $value === '' ? $value : '••••••';
+
                 continue;
             }
             if (is_array($value)) {
@@ -113,7 +114,6 @@ final class IdempotencyService
         return $data;
     }
 
-    /** @param mixed $value */
     private static function sortRecursive(mixed &$value): void
     {
         if (! is_array($value)) {

@@ -276,7 +276,7 @@ final class CrmPipelineService
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array<string, mixed>  attest values for crm_deals.metadata
+     * @return array<string, mixed> attest values for crm_deals.metadata
      */
     public function validateFields(int $companyId, array $input): array
     {

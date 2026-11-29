@@ -59,7 +59,7 @@ class AiClient
     {
         $empty = ['content' => null, 'json' => null, 'error' => null, 'tokens' => 0];
 
-        if (!$this->enabled()) {
+        if (! $this->enabled()) {
             return $empty + ['error' => 'AI не настроен: проверьте AI_BASE_URL и AI_API_KEY.'];
         }
 
@@ -77,7 +77,7 @@ class AiClient
 
         $messages[] = ['role' => 'user', 'content' => $userPrompt];
 
-        if (!AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
+        if (! AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
             return $empty + ['error' => 'AI endpoint заблокирован политикой безопасности.'];
         }
 
@@ -115,7 +115,7 @@ class AiClient
             $detail = Str::limit(trim(strip_tags($response->body())), 300, '');
             $retryable = in_array($status, [413, 429, 500, 502, 503, 504], true);
 
-            if (!$retryable || $attempt >= 4) {
+            if (! $retryable || $attempt >= 4) {
                 Log::warning('DashboardGen: AI ответил ошибкой', ['status' => $status]);
 
                 return $empty + ['error' => 'AI вернул ошибку HTTP '.$status.'. '.$detail];
@@ -132,7 +132,7 @@ class AiClient
 
         $content = $response->json('choices.0.message.content');
 
-        if (!is_string($content) || trim($content) === '') {
+        if (! is_string($content) || trim($content) === '') {
             return $empty + ['error' => 'AI вернул пустой ответ.'];
         }
 
@@ -159,7 +159,7 @@ class AiClient
     {
         $empty = ['content' => null, 'json' => null, 'error' => null, 'tokens' => 0];
 
-        if (!$this->enabled()) {
+        if (! $this->enabled()) {
             return $empty + ['error' => 'AI не настроен: проверьте AI_BASE_URL и AI_API_KEY.'];
         }
 
@@ -169,7 +169,7 @@ class AiClient
         $selectedModel = $credentials['model'];
         $timeout = max(5, $credentials['timeout']);
 
-        if (!AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
+        if (! AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
             return $empty + ['error' => 'AI endpoint заблокирован политикой безопасности.'];
         }
         if (preg_match('/^[A-Za-z0-9._:\/-]{1,120}$/', $selectedModel) !== 1) {
@@ -197,14 +197,14 @@ class AiClient
             return $empty + ['error' => 'Не удалось связаться с AI: '.$e->getMessage()];
         }
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             $detail = Str::limit(trim(strip_tags($response->body())), 300, '');
 
             return $empty + ['error' => 'AI вернул ошибку HTTP '.$response->status().'. '.$detail];
         }
 
         $content = $response->json('choices.0.message.content');
-        if (!is_string($content) || trim($content) === '') {
+        if (! is_string($content) || trim($content) === '') {
             return $empty + ['error' => 'AI вернул пустой ответ.'];
         }
 
@@ -230,7 +230,7 @@ class AiClient
     {
         $empty = ['content' => null, 'tool_calls' => [], 'error' => null, 'tokens' => 0];
 
-        if (!$this->enabled()) {
+        if (! $this->enabled()) {
             return $empty + ['error' => 'AI не настроен: проверьте AI_BASE_URL и AI_API_KEY.'];
         }
 
@@ -240,7 +240,7 @@ class AiClient
         $model = $credentials['model'];
         $timeout = max(5, $credentials['timeout']);
 
-        if (!AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
+        if (! AiEndpointGuard::isAllowed($baseUrl.'/chat/completions')) {
             return $empty + ['error' => 'AI endpoint заблокирован политикой безопасности.'];
         }
 
@@ -266,14 +266,14 @@ class AiClient
             return $empty + ['error' => 'Не удалось связаться с AI: '.$e->getMessage()];
         }
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             $detail = Str::limit(trim(strip_tags($response->body())), 300, '');
 
             return $empty + ['error' => 'AI вернул ошибку HTTP '.$response->status().'. '.$detail];
         }
 
         $message = $response->json('choices.0.message');
-        if (!is_array($message)) {
+        if (! is_array($message)) {
             return $empty + ['error' => 'AI вернул пустой ответ.'];
         }
 

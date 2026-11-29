@@ -43,6 +43,12 @@ return [
         'raw_payload_retention_days' => max(1, (int) env('CORPMS_BIO_RAW_TTL_DAYS', 30)),
     ],
 
+    'hr' => [
+        // HR-03: обязательная приёмка терминала перед приёмом событий.
+        // По умолчанию выключено, пока целевой хост не подтвердит чек-лист.
+        'require_terminal_acceptance' => env('CORPMS_HR_REQUIRE_TERMINAL_ACCEPTANCE', false),
+    ],
+
     'tasks' => [
         // п.15: предел вложенности подзадач
         'max_subtask_depth' => env('CORPMS_TASKS_MAX_SUBTASK_DEPTH', 3),
@@ -53,6 +59,14 @@ return [
         'currency' => env('CORPMS_SALES_CURRENCY', 'TJS'),
         'decimal_places' => 2,
         // Ставки НДС ТР не утверждены: храним как данные документа, не рассчитываем автоматически.
+        'auto_tax' => false,
+    ],
+
+    'payroll' => [
+        // REG-01: юрисдикция Таджикистан; ставки/налоги — данные документа.
+        'jurisdiction' => 'TJ',
+        'currency' => env('CORPMS_PAYROLL_CURRENCY', 'TJS'),
+        'decimal_places' => 2,
         'auto_tax' => false,
     ],
 
@@ -114,6 +128,10 @@ return [
         // дольше этого времени (деградация на локальный ответ + повтор в очереди);
         // 0 — без потолка. В фоновом job потолок не применяется.
         'sync_timeout' => env('AI_SYNC_TIMEOUT', 8),
+        // AI-03: черновик действия живёт ограниченное время; после истечения
+        // согласование и исполнение запрещены, даже если шаг уже в очереди.
+        'action_ttl_minutes' => env('AI_ACTION_TTL_MINUTES', 60),
+        'action_retry_seconds' => env('AI_ACTION_RETRY_SECONDS', 30),
         // D4 (RAG): модель OpenAI-совместимого /embeddings; пусто — RAG
         // работает в keyword-режиме без векторного поиска
         'embeddings_model' => env('AI_EMBEDDING_MODEL') ?: env('AI_EMBEDDINGS_MODEL', 'text-embedding-3-small'),
@@ -145,6 +163,9 @@ return [
         'eval' => [
             'usd_per_1k_tokens' => max(0.0, (float) env('AI_EVAL_USD_PER_1K_TOKENS', 0)),
             'report_path' => env('AI_EVAL_REPORT_PATH', 'ai-eval/latest.json'),
+            // RAG-01: отдельный отчёт retrieval-оценки, чтобы не смешивать его
+            // с golden-set ответов Bumi из bumi:ai-eval.
+            'rag_report_path' => env('AI_RAG_EVAL_REPORT_PATH', 'rag-eval/latest.json'),
         ],
     ],
 

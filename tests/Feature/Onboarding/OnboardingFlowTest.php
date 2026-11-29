@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Onboarding;
 
 use App\Domains\Onboarding\Services\OnboardingOrchestrator;
+use App\Models\AppNotification;
 use App\Models\Company;
 use App\Models\Document;
 use App\Models\DocumentCategory;
@@ -12,6 +13,7 @@ use App\Models\Employee;
 use App\Models\EmployeeRole;
 use App\Models\LmsCourse;
 use App\Models\LmsEnrollment;
+use App\Models\OnboardingEvent;
 use App\Models\OnboardingStep;
 use App\Models\Role;
 use App\Models\Task;
@@ -164,6 +166,44 @@ class OnboardingFlowTest extends TestCase
         self::assertSame(1, Document::query()->where('company_id', $this->company->id)->count());
         self::assertSame(1, LmsEnrollment::query()->where('employee_id', $hire->id)->count());
         self::assertSame(1, Task::query()->where('company_id', $this->company->id)->count());
+    }
+
+    /** Явный event_id возвращает сохранённый результат и не повторяет сайд-эффекты и уведомления. */
+    public function test_explicit_event_id_replays_without_repeating_side_effects(): void
+    {
+        $orchestrator = app(OnboardingOrchestrator::class);
+        $options = ['course_ids' => [$this->course->id]];
+
+        $flow = $orchestrator->start($this->hire, $this->admin, $options, 'onb-start-1');
+        $replayedStart = $orchestrator->start($this->hire, $this->admin, $options, 'onb-start-1');
+
+        self::assertSame($flow->id, $replayedStart->id);
+        self::assertSame(1, OnboardingEvent::query()->where('company_id', $this->company->id)->where('event_id', 'onb-start-1')->count());
+
+        $completed = $orchestrator->run($flow, $this->admin, 'onb-run-1');
+        self::assertSame(OnboardingFlowStatus::Completed, $completed->status);
+
+        $replayedRun = $orchestrator->run($flow, $this->admin, 'onb-run-1');
+        self::assertSame($completed->id, $replayedRun->id);
+        self::assertSame(1, Document::query()->where('company_id', $this->company->id)->count());
+        self::assertSame(1, LmsEnrollment::query()->where('employee_id', $this->hire->id)->count());
+        self::assertSame(1, Task::query()->where('company_id', $this->company->id)->count());
+        self::assertSame(1, AppNotification::query()
+            ->where('recipient_id', $this->adminEmployee->id)
+            ->where('type', 'onboarding.completed')
+            ->where('channel', 'app')
+            ->count());
+
+        $revoked = $orchestrator->revoke($flow, $this->admin, 'onb-revoke-1');
+        $replayedRevoke = $orchestrator->revoke($flow, $this->admin, 'onb-revoke-1');
+
+        self::assertSame($revoked->id, $replayedRevoke->id);
+        self::assertSame(OnboardingFlowStatus::Cancelled, $flow->fresh()->status);
+        self::assertSame(1, AppNotification::query()
+            ->where('recipient_id', $this->adminEmployee->id)
+            ->where('type', 'onboarding.access_revoked')
+            ->where('channel', 'app')
+            ->count());
     }
 
     /** HTTP-слой не даёт запустить поток по чужому сотруднику и не пускает без onboarding.manage. */

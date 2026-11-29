@@ -158,6 +158,7 @@ final class PermissionMatrix
         'inventory.move' => ['Складские операции (приход/расход)', 'inventory'],
         'purchases.view' => ['Просмотр закупочных заказов', 'inventory'],
         'purchases.manage' => ['Управление закупочными заказами', 'inventory'],
+        'purchases.approve' => ['Согласование закупочных заявок', 'inventory'],
 
         // --- CRM (Этап E2) ---
         'crm.view' => ['Просмотр клиентов, лидов и сделок', 'crm'],
@@ -222,7 +223,7 @@ final class PermissionMatrix
     public static function requiresCompanyScope(string $slug): bool
     {
         return in_array($slug, [
-            'inventory.view', 'inventory.manage', 'inventory.move', 'purchases.view', 'purchases.manage',
+            'inventory.view', 'inventory.manage', 'inventory.move', 'purchases.view', 'purchases.manage', 'purchases.approve',
             'crm.view', 'crm.manage', 'crm.deals.manage', 'crm.pipeline.manage', 'sales.view', 'sales.manage',
             'support.view', 'support.manage', 'automation.manage', 'marketing.view', 'marketing.manage',
             'finance.view', 'finance.manage', 'finance.invoices.manage',

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Support\SettingsService;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -87,7 +88,7 @@ class AiProvidersHttpTest extends TestCase
         self::assertSame('sk-groq-secret', $stored->api_key);
         self::assertSame(['openai/gpt-oss-120b', 'llama-3.3-70b'], $stored->modelList());
 
-        $audit = \Illuminate\Support\Facades\DB::table('audit_logs')
+        $audit = DB::table('audit_logs')
             ->where('action', 'settings.updated')
             ->value('new_value');
         self::assertIsString($audit);

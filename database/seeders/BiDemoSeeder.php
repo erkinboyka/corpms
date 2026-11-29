@@ -25,9 +25,7 @@ class BiDemoSeeder extends Seeder
 {
     private const DASHBOARD_NAME = 'Демо: Обзор показателей';
 
-    public function __construct(private readonly ?string $companyCode = 'demo')
-    {
-    }
+    public function __construct(private readonly ?string $companyCode = 'demo') {}
 
     public function run(): void
     {

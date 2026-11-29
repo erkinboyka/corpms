@@ -12,18 +12,18 @@
 
 | Блок | Статус | Что должно быть подтверждено | Источник |
 |---|---|---|---|
-| Автотесты и стиль | Confirmed локально | Полный прогон 642/642, Pint и `git diff --check` зелёные; локальные результаты не заменяют staging | `docs/IMPROVEMENT_PLAN.md:84-90` |
+| Автотесты и стиль | Confirmed локально | Полный прогон 1018/1018 (7423 assertions), Pint и `git diff --check` зелёные; локальные результаты не заменяют staging | `docs/IMPROVEMENT_PLAN.md:84-94` |
 | Preflight | Confirmed по коду | Команда читает только `config()`, не печатает значения секретов; `--json` разрешён | `app/Console/Commands/CorpmsPreflight.php:12-13,17-19,47-52` |
 | Preflight — ключ/HTTPS/сессия/proxy | Confirmed тестами | Пустой `APP_KEY`, http `APP_URL`, insecure cookie, `TRUSTED_PROXIES=*`, Boost в prod должны падать | `tests/Feature/CorpmsPreflightTest.php:90,102,113,124,135,149` |
 | Доверенные proxy | Confirmed тестами | Доверять только `X-Forwarded-For/Proto/Port`; `X-Forwarded-Host/Prefix` не влияют на URL | `config/trustedproxy.php:5-10`, `tests/Feature/TrustedProxyHttpTest.php:38-45,48,71` |
 | Логи | Confirmed по коду | `LOG_LEVEL=info`, `RedactContextProcessor` подключён к basic/daily/stack и другим каналам | `config/logging.php:69,76,82,90` |
 | AI egress | Confirmed по коду | Whitelist хостов, private/loopback/link-local после DNS запрещены | `app/Support/AiEndpointGuard.php:30,73,139`, `config/corpms.php:63-78` |
-| OCR/RAG | Confirmed локально | Tesseract + Poppler установлены локально; скан-PDF/изображения/DOCX-картинки распознаются; без бинарников скан — `unsupported` | `app/Domains/Ai/Services/OcrEngine.php:36,44,57,106,197`, `app/Domains/Ai/Services/AttachmentTextExtractor.php:40,137,209`, `docs/IMPROVEMENT_PLAN.md:89` |
-| Ролевой Dashboard | Confirmed локально | Метрики по правам, пустые данные, mobile/keyboard, permission override; роли `owner`/`accountant` не выдумывались | `app/Domains/Analytics/Services/DashboardMetricsService.php:20,37,114`, `tests/Feature/Web/DashboardRoleMetricsTest.php:49,63,83,94`, `docs/IMPROVEMENT_PLAN.md:90` |
+| OCR/RAG | Confirmed локально | Tesseract + Poppler установлены локально; скан-PDF/изображения/DOCX-картинки распознаются; без бинарников скан — `unsupported`; retrieval-оценка `rag:evaluate --mode=fixture` детерминирована и без сети | `app/Domains/Ai/Services/OcrEngine.php:36,44,57,106,197`, `app/Domains/Ai/Services/AttachmentTextExtractor.php:40,137,209`, `app/Domains/Ai/Eval/RagRetrievalEvaluator.php`, `docs/IMPROVEMENT_PLAN.md:89` |
+| Ролевой Dashboard | Not tested | Частично: `DashboardMetricsService` строит группы по правам и company-scope, но `metricGroups` не выводятся в `dashboard.blade.php`, а файл `tests/Feature/Web/DashboardRoleMetricsTest.php` отсутствует; роли `owner`/`accountant` не выдумывались. BI-01 сознательно оставлен открытым | `app/Domains/Analytics/Services/DashboardMetricsService.php`, `app/Http/Controllers/DashboardController.php`, `docs/IMPROVEMENT_PLAN.md:90` |
 | Релиз-процедура | Target-verification | Миграции, config/view cache, queue:restart, health-check на staging | `docs/OPERATIONS.md:14-22` |
 | Backup и restore | Target-verification | Off-site копия, контрольные суммы, restore drill и замеры RTO/RPO | `docs/OPERATIONS.md:29-47`, `docs/RESTORE_DRILL.md:25-30` |
-| Процессы | Target-verification | Scheduler timer, worker, при необходимости Reverb; перезапуск и алерты | `deploy/README.md:9-16`, `deploy/monitoring/CHECKLIST.md:6-15` |
-| OCR на prod | Target-verification | Бинарники установлены на целевом хосте, языки доступны, качество на реальных сканах оценено | `.env.example:116-123`, `config/corpms.php:83-91` |
+| Процессы | Target-verification | Scheduler timer (включая `tasks.reminders-and-recurrence` каждые 5 минут для TSK-01), worker, при необходимости Reverb; перезапуск и алерты. Без запущенного шедуляра автоотправка напоминаний и генерация повторов не происходят | `deploy/README.md:9-16`, `deploy/monitoring/CHECKLIST.md:6-15`, `routes/console.php:31` |
+| OCR и embeddings на prod | Target-verification | Бинарники установлены на целевом хосте, языки доступны, качество на реальных сканах оценено; `rag:evaluate --mode=provider` не подменяет проверку реальных данных | `.env.example:116-123,137-139`, `config/corpms.php:83-91,145-150` |
 | Google OAuth | Target-verification | Полный authorization-code flow; ранее раскрытый секрет ротирован | `.env.example:57-61` |
 | Telegram | Target-verification | Токен/секрет заданы, webhook заново зарегистрирован, реальная доставка проверена | `.env.example:102-105`, `docs/OPERATIONS.md:51-53` |
 | Видимость аудит-отчётов | **Confirmed риск**: репозиторий `public`, в git 14 файлов `AUDIT_REPORT/` | Сделать репозиторий приватным или убрать отчёты из публичного доступа; без этого детали уязвимостей доступны всем | `AUDIT_REPORT/01_EXECUTIVE_SUMMARY.md:1`, `git ls-files AUDIT_REPORT` |
@@ -31,21 +31,23 @@
 
 **No-go остаётся**, пока target-verification пункты не имеют факта: дата, ответственный, команда/вывод. Оценка **8/10** не повышается только фактом написания этого чеклиста. Дополнительный no-go: репозиторий публичный, а `AUDIT_REPORT/` уже есть в git.
 
-## 1.1. Локальные результаты 23.11.2026
+## 1.1. Локальные результаты 29.11.2026
 
 Эти проверки выполнены в рабочей директории, **не на production**:
 
 | Проверка | Результат |
 |---|---|
-| `php artisan test --do-not-cache-result` | 642/642 PASS, 4416 assertions |
-| `php vendor/bin/pint --test` | PASS |
-| `git diff --check` | OK |
+| `php artisan test --do-not-cache-result` | 1018/1018 PASS, 7423 assertions |
+| `php tools/verify-pint-baseline.php` | PASS: новых нарушений нет |
+| `git diff --check` | OK, только уже существующие CRLF-предупреждения в старых Blade-файлах |
 | `php artisan corpms:preflight --json --skip-config-cache` | exit 1, ожидаемо для локального окружения: `environment=local`, `debug` включён, `APP_URL` http, session/proxy не prod- hardened. `app_key`, `database`, `cache`, `queue`, `filesystem`, `config_cache`, `dev_tools`, `integrations` — ok |
-| `php artisan corpms:health --json` | exit 1: локальная MySQL ожидает миграции `2026_11_23_000001/000002/000003`; queue 5, failed 0, storage ok |
+| `php artisan corpms:health --json` | exit 1: миграции применены локально (включая P1/ONB/AI-03/HR-03/PROC-02/FIN-03/TSK-01; FIN-03-индекс переименован из-за лимита длины имён MySQL), `database`/`migrations`/`storage` ok; queue 1, failed 8 (локальные остатки очереди). Это локальный факт, не доказательство prod-готовности |
+| `GET /dashboard`, `/tasks/categories`, `/tasks/mine` на мигрированной локальной БД | 200 с сессией `ceo@corpms.demo` после применения всех миграций; не заменяет проверку на целевом хосте |
+| `php artisan route:list --name=tasks.categories` / `php artisan schedule:list` | 4 именованных маршрута категорий; `tasks.reminders-and-recurrence` зарегистрирован с `*/5 * * * *`; подтверждает локальную конфигурацию, но не факт работы target-host scheduler |
 | OCR в PATH нового shell | `tesseract`/`pdftoppm` не находятся; по абсолютным путям работают: Tesseract `5.5.3.20260724` (`eng/osd/rus`), Poppler `26.09.0` |
 | GitHub API `https://api.github.com/repos/erkinboyka/corpms` | `visibility: public`; `git ls-files AUDIT_REPORT` — 14 файлов |
 
-Локальные миграции не применялись: чеклист требует проверки миграций на staging с обезличенными данными, а не изменения локальной БД. Preflight и health локально не являются доказательством prod-готовности.
+Локальные миграции применены 29.11.2026, чтобы устранить ошибку `Unknown column 'base_currency'` на `GET /dashboard`; staging/prod с обезличенными данными по-прежнему не проверялся. Preflight и health локально не являются доказательством prod-готовности.
 
 ## 2. Переменные окружения без секретов
 

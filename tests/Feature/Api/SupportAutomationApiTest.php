@@ -18,9 +18,9 @@ use App\Models\SupportTicket;
 use App\Models\User;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Testing\TestResponse;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** Публичный API поддержки: abilities, идемпотентность, tenant-изоляция, аудит и OpenAPI. */

@@ -117,14 +117,31 @@ final class PayrollExportService
         $lines = $this->visibleLines($period, $actor, $me, $tokenScope);
         [$gross, $deductions] = $this->totals($lines);
 
+        $visibleEmployeeIds = $lines->pluck('employee_id')->unique()->all();
+
         return [
-            'schema_version' => '1.0',
+            'schema_version' => '1.1',
+            'jurisdiction' => (string) config('corpms.payroll.jurisdiction', 'TJ'),
+            'currency' => (string) config('corpms.payroll.currency', 'TJS'),
             'period' => [
                 'id' => $period->id,
                 'period_start' => $period->period_start->toDateString(),
                 'period_end' => $period->period_end->toDateString(),
                 'status' => $period->status->value,
             ],
+            // REG-01: ставка и сумма налогов передаются как данные документа.
+            'tax_data' => $period->taxData()
+                ->with(['employee', 'component'])
+                ->whereIn('employee_id', $visibleEmployeeIds)
+                ->get()
+                ->map(fn ($datum): array => [
+                    'employee_no' => $datum->employee?->employee_no ?? '',
+                    'component_code' => $datum->component?->code ?? '',
+                    'rate' => $datum->rate === null ? null : number_format((float) $datum->rate, 2, '.', ''),
+                    'amount' => number_format((float) $datum->amount, 2, '.', ''),
+                    'provided_at' => $datum->provided_at?->toIso8601String(),
+                ])
+                ->all(),
             'totals' => [
                 'gross' => number_format($gross, 2, '.', ''),
                 'deductions' => number_format($deductions, 2, '.', ''),

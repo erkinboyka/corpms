@@ -13,8 +13,11 @@ use RuntimeException;
 class SqlParameterBinder
 {
     public const TYPE_DATE = 'date';
+
     public const TYPE_INT = 'int';
+
     public const TYPE_FLOAT = 'float';
+
     public const TYPE_STRING = 'string';
 
     public function apply(string $sql, array $values, array $types = []): array
@@ -27,7 +30,7 @@ class SqlParameterBinder
                 function (array $match) use ($values, $types, &$bindings): string {
                     $name = $match[1];
 
-                    if (!array_key_exists($name, $values)) {
+                    if (! array_key_exists($name, $values)) {
                         return $match[0];
                     }
 
@@ -79,7 +82,7 @@ class SqlParameterBinder
     {
         $value = trim((string) $value);
 
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}(\s\d{2}:\d{2}(:\d{2})?)?$/', $value)) {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}(\s\d{2}:\d{2}(:\d{2})?)?$/', $value)) {
             throw new RuntimeException("Некорректная дата: «{$value}». Ожидается ГГГГ-ММ-ДД.");
         }
 

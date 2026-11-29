@@ -17,7 +17,6 @@ use App\Models\User;
 use App\Shared\Enums\CrmActivityKind;
 use App\Shared\Enums\CrmClientKind;
 use App\Shared\Enums\CrmClientStatus;
-use App\Shared\Enums\CrmDealStage;
 use App\Shared\Enums\CrmLeadSource;
 use App\Shared\Enums\CrmLeadStatus;
 use App\Support\TenantGuard;

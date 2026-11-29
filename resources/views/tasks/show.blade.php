@@ -68,6 +68,9 @@
                     <span class="crm-chip crm-chip--grey">{{ $task->number }}</span>
                     <span class="crm-chip {{ $statusChip }}">{{ $crm_label('task_status', $task->status->value) }}</span>
                     <span class="crm-chip {{ $prioChip }}">{{ $crm_label('task_priority', $task->priority->value) }}</span>
+                    @if ($task->category)
+                        <span class="crm-chip">{{ $task->category->name }}</span>
+                    @endif
                     @if ($isLate)
                         <span class="crm-chip crm-chip--red"><i class="ti ti-alarm me-1"></i>{{ __('просрочено') }}</span>
                     @elseif ($deadlineLeft !== null)
@@ -210,6 +213,25 @@
                 </div>
             </form>
         </div>
+
+        @include('tasks.partials.checklist', [
+            'task' => $task,
+            'items' => $checklistItems,
+            'canMutate' => $canMutate,
+        ])
+
+        @include('tasks.partials.reminders', [
+            'task' => $task,
+            'reminders' => $reminders,
+            'canMutate' => $canMutate,
+        ])
+
+        @include('tasks.partials.recurrence', [
+            'task' => $task,
+            'recurrence' => $recurrence,
+            'canMutate' => $canMutate,
+            'frequencies' => $frequencies,
+        ])
 
         <details class="crm-form__section">
             <summary class="fw-semibold" style="cursor: pointer;">{{ __('Дополнительные действия') }}</summary>

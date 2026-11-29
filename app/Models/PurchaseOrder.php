@@ -56,7 +56,17 @@ class PurchaseOrder extends Model
         return $this->hasMany(PurchaseOrderItem::class, 'purchase_order_id');
     }
 
-    /** PROC-01: финансовое обязательство по размещённому заказу. */
+    /**
+     * PROC-01: обязательство перед поставщиком — счёт в fin_invoices.
+     * Legacy-связь obligation() оставлена только для старых данных и в.active
+     * цепочке закупок не используется.
+     */
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(FinInvoice::class, 'purchase_order_id');
+    }
+
+    /** @deprecated Используйте invoice(): обязательство хранится в fin_invoices. */
     public function obligation(): HasOne
     {
         return $this->hasOne(PurchaseObligation::class, 'purchase_order_id');

@@ -218,11 +218,23 @@ final class SalesService
     /** @param array<string, mixed> $filters */
     public function returns(int $companyId, array $filters = []): LengthAwarePaginator
     {
-        return SalesReturn::query()
+        $query = SalesReturn::query()
             ->where('company_id', $companyId)
             ->with('order')
-            ->when(isset($filters['status']) && $filters['status'] !== 'all', static fn ($q) => $q->where('status', $filters['status']))
-            ->orderByDesc('id')
+            ->when(
+                isset($filters['status']) && $filters['status'] !== '' && $filters['status'] !== 'all',
+                static fn ($q) => $q->where('status', $filters['status']),
+            );
+
+        $search = trim((string) ($filters['q'] ?? ''));
+        if ($search !== '') {
+            $query->where(static function ($q) use ($search): void {
+                $q->where('number', 'like', '%'.$search.'%')
+                    ->orWhereHas('order', static fn ($o) => $o->where('number', 'like', '%'.$search.'%'));
+            });
+        }
+
+        return $query->orderByDesc('id')
             ->paginate($this->perPage($filters))
             ->withQueryString();
     }

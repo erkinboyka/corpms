@@ -145,7 +145,7 @@ paths:
   "/api/v1/payroll/periods/{period}/export":
     get:
       tags: [Payroll]
-      summary: Детерминированный JSON-экспорт ведомости (schema_version 1.0)
+      summary: Детерминированный JSON-экспорт ведомости (schema_version 1.1)
       security:
         - bearerAuth: []
       parameters:
@@ -1664,7 +1664,7 @@ components:
       description: Ошибка валидации
     PayrollExport:
       description: |
-        {"schema_version":"1.0","period":{...},"totals":{...},"lines":[...]}
+        {"schema_version":"1.1","jurisdiction":"TJ","currency":"TJS","period":{...},"tax_data":[...],"totals":{...},"lines":[...]}
   schemas:
     SalesLineInput:
       type: object

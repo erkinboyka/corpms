@@ -30,7 +30,7 @@ return new class extends Migration
             ->whereIn('source', ['offsite_request', 'system'])
             ->count();
         if ($unsupported > 0) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Откат невозможен: в табеле есть записи с источником offsite_request/system. '
                 .'Сначала переведите их на поддерживаемый источник.',
             );

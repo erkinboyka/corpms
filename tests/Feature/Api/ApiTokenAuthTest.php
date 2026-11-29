@@ -13,6 +13,7 @@ use App\Models\User;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** P2-2a: bearer-аутентификация без сессии, abilities, expiry и revoke. */
@@ -58,7 +59,7 @@ final class ApiTokenAuthTest extends TestCase
     }
 
     /** @param array<string, string> $headers */
-    private function getWithToken(string $url, string $token): \Illuminate\Testing\TestResponse
+    private function getWithToken(string $url, string $token): TestResponse
     {
         return $this->getJson($url, ['Authorization' => 'Bearer '.$token]);
     }

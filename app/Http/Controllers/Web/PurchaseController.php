@@ -6,14 +6,14 @@ namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\Inventory\Services\InventoryService;
-use App\Domains\Purchasing\Services\PurchaseObligationService;
+use App\Domains\Purchasing\Services\PurchaseInvoiceService;
 use App\Http\Controllers\Controller;
 use App\Models\FinAccount;
 use App\Models\FinCategory;
-use App\Models\PurchaseObligationPayment;
+use App\Models\FinInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
-use App\Shared\Enums\PurchaseObligationStatus;
+use App\Shared\Enums\FinInvoiceStatus;
 use App\Shared\Enums\PurchaseOrderStatus;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
@@ -21,7 +21,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
-use InvalidArgumentException;
 use LogicException;
 
 /**
@@ -36,7 +35,7 @@ class PurchaseController extends Controller
         protected InventoryService $inventory,
         protected PermissionService $permissions,
         protected AuditService $audit,
-        protected PurchaseObligationService $obligations,
+        protected PurchaseInvoiceService $invoices,
     ) {}
 
     /** Список закупочных заказов компании. */
@@ -82,11 +81,12 @@ class PurchaseController extends Controller
         \assert($me !== null);
         TenantGuard::ensure($order, $me);
 
-        $order->load(['supplier', 'warehouse', 'items.product', 'obligation.payments']);
+        $order->load(['supplier', 'warehouse', 'items.product', 'invoice.payments']);
 
         return view('purchases.show', [
             'order' => $order,
-            'obligation' => $order->obligation,
+            'invoice' => $order->invoice,
+            'payments' => $order->invoice?->payments,
             'accounts' => FinAccount::query()->where('company_id', $me->company_id)->where('is_active', true)->orderBy('name')->get(),
             'categories' => FinCategory::query()->where('company_id', $me->company_id)->where('is_active', true)->where('direction', 'expense')->orderBy('name')->get(),
             'canPay' => $this->permissions->check($request->user(), 'finance.manage'),
@@ -185,8 +185,9 @@ class PurchaseController extends Controller
             $order->status = PurchaseOrderStatus::Ordered;
             $order->save();
 
-            // PROC-01: обязательство появляется в той же транзакции, что и статус.
-            $this->obligations->ensureForOrder($order, $request->user());
+            // PROC-01: счёт поставщика (обязательство) появляется в fin_invoices
+            // в той же транзакции, что и статус заказа.
+            $this->invoices->ensureForOrder($order, $request->user());
 
             $this->audit->log($request->user(), 'purchase.ordered', 'purchase_order', $order->id, null, [
                 'number' => $order->number,
@@ -197,22 +198,25 @@ class PurchaseController extends Controller
     }
 
     /**
-     * PROC-01: оплата обязательства расходом из журнала финансов.
-     * Повтор того же reference не создаёт вторую операцию (идемпотентность).
+     * PROC-01: оплата счёта поставщика (fin_invoices) расходом из журнала финансов.
+     * URL/имя маршрута сохранены; повтор reference не создаёт вторую операцию.
      */
-    public function payObligation(Request $request, PurchaseOrder $order): RedirectResponse
+    public function paySupplierInvoice(Request $request, PurchaseOrder $order): RedirectResponse
     {
         $me = $request->user()->employee;
         \assert($me !== null);
         TenantGuard::ensure($order, $me);
 
-        $obligation = $order->obligation()->first();
+        $invoice = FinInvoice::query()
+            ->where('company_id', $me->company_id)
+            ->where('purchase_order_id', $order->id)
+            ->first();
 
-        if ($obligation === null) {
-            return back()->withErrors(['status' => __('У заказа нет финансового обязательства')]);
+        if ($invoice === null) {
+            return back()->withErrors(['status' => __('У заказа нет счёта поставщика')]);
         }
 
-        TenantGuard::ensure($obligation, $me);
+        TenantGuard::ensure($invoice, $me);
 
         $validated = $request->validate([
             'account_id' => ['required', 'integer'],
@@ -229,42 +233,20 @@ class PurchaseController extends Controller
         TenantGuard::ensureReference('fin_accounts', (int) $validated['account_id'], $me);
 
         $categoryId = $validated['category_id'] ?? null;
-
         if ($categoryId !== null && $categoryId !== '') {
             TenantGuard::ensureReference('fin_categories', (int) $categoryId, $me);
 
             $category = FinCategory::query()->find((int) $categoryId);
-
             if ($category === null || $category->direction->value !== 'expense') {
                 return back()->withErrors(['category_id' => __('Статья должна быть расходной')])->withInput();
             }
         }
 
-        $account = FinAccount::query()->findOrFail((int) $validated['account_id']);
-
-        if ($account->currency !== $obligation->currency) {
-            return back()->withErrors(['account_id' => __('Валюта счёта не совпадает с валютой обязательства')])->withInput();
-        }
-
-        $reference = trim((string) $validated['reference']);
-        $duplicate = PurchaseObligationPayment::query()
-            ->where('obligation_id', $obligation->id)
-            ->where('reference', $reference)
-            ->exists();
-
-        if (! $duplicate && round((float) $validated['amount'], 2) > $obligation->remainingAmount()) {
-            return back()->withErrors(['amount' => __('Сумма превышает задолженность по обязательству')])->withInput();
-        }
-
-        try {
-            $payment = $this->obligations->pay($obligation, [
-                ...$validated,
-                'category_id' => $categoryId,
-                'reference' => $reference,
-            ], $request->user());
-        } catch (InvalidArgumentException $e) {
-            return back()->withErrors(['amount' => $e->getMessage()])->withInput();
-        }
+        $payment = $this->invoices->pay($invoice, [
+            ...$validated,
+            'category_id' => $categoryId,
+            'reference' => trim((string) $validated['reference']),
+        ], $request->user());
 
         return back()->with('status', 'Оплата '.$payment->reference.' проведена');
     }
@@ -303,15 +285,18 @@ class PurchaseController extends Controller
                 return back()->withErrors(['status' => __('Отменить можно только черновик или размещённый заказ')]);
             }
 
-            $obligation = $order->obligation()->first();
+            $invoice = FinInvoice::query()
+                ->where('company_id', $me->company_id)
+                ->where('purchase_order_id', $order->id)
+                ->first();
 
-            // PROC-01: оплаченное обязательство нельзя тихо «забыть» при отмене заказа.
-            if ($obligation !== null && ($obligation->payments()->exists() || $obligation->status === PurchaseObligationStatus::PartiallyPaid)) {
-                return back()->withErrors(['status' => __('Нельзя отменить заказ с оплаченным обязательством')]);
+            // PROC-01: счёт с оплатами нельзя тихо «забыть» при отмене заказа.
+            if ($invoice !== null && $invoice->payments()->exists()) {
+                return back()->withErrors(['status' => __('Нельзя отменить заказ с оплаченным счётом поставщика')]);
             }
 
-            if ($obligation !== null && $obligation->status->isPayable()) {
-                $this->obligations->cancel($obligation, $request->user());
+            if ($invoice !== null && $invoice->status === FinInvoiceStatus::Issued) {
+                $this->invoices->cancel($invoice, $request->user());
             }
 
             $order->status = PurchaseOrderStatus::Cancelled;

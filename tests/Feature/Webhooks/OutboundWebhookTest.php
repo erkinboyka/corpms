@@ -14,6 +14,7 @@ use App\Models\PayrollPeriod;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WebhookDelivery;
+use App\Models\WebhookSubscription;
 use App\Shared\Enums\PayrollPeriodStatus;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -115,7 +116,7 @@ final class OutboundWebhookTest extends TestCase
                 $signature,
             );
 
-            $subscription = \App\Models\WebhookSubscription::query()->findOrFail($subscriptionId);
+            $subscription = WebhookSubscription::query()->findOrFail($subscriptionId);
 
             return app(WebhookDispatcher::class)->verifyEnvelope($subscription, [
                 WebhookDispatcher::HEADER_TIMESTAMP => $timestamp,

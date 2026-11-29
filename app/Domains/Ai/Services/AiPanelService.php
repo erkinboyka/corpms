@@ -120,7 +120,7 @@ class AiPanelService extends AiAssistantService
             ];
         }
 
-        return [
+        $payload = [
             'ok' => true,
             'reply' => $reply,
             'blocks' => $blocks,
@@ -129,6 +129,22 @@ class AiPanelService extends AiAssistantService
             'local_only' => $localOnly,
             'source_items' => $sourceItems,
         ];
+
+        // AI-03: локальные/LLM-черновики задач получают устойчивый план и ссылку
+        // на согласование. Бизнес-объекты на этом этапе не создаются.
+        return $this->withActionPlan($asker, $payload, $question);
+    }
+
+    /**
+     * AI-03: добавить к ответу панели план действий, если в блоках есть task_draft.
+     * Возвращает исходный ответ без изменений, когда исполняемых действий нет.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    protected function withActionPlan(Employee $asker, array $payload, string $question): array
+    {
+        return app(AiActionPlanService::class)->decorateDraft($asker, $payload, $question, 'panel');
     }
 
     /** История + аудит — как в AiAssistantService::ask(), но с блоками в query_used. */
@@ -144,6 +160,9 @@ class AiPanelService extends AiAssistantService
                     'blocks' => $payload['blocks'],
                     // AI-02: источники сохраняются и для панели
                     'source_items' => $payload['source_items'] ?? [],
+                    // AI-03: связь ответа с планом согласования
+                    'action_plan_id' => $payload['action_plan_id'] ?? null,
+                    'approval_url' => $payload['approval_url'] ?? null,
                 ],
                 // честный флаг: true — есть подтверждённые источники
                 'grounded' => (bool) ($payload['grounded'] ?? false),

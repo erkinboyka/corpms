@@ -30,6 +30,7 @@ class Sidebar
         'employees.show' => 'employees.index',
         'employees.subordinates' => 'employees.index',
         'onboarding.flows.show' => 'onboarding.flows.index',
+        'finance.bank-statements.show' => 'finance.bank-statements.index',
         'finance.invoices.show' => 'finance.invoices.index',
         'lms.courses.show' => 'lms.index',
         'lms.lessons.show' => 'lms.index',
@@ -37,6 +38,7 @@ class Sidebar
         'lms.meetings.show' => 'lms.index',
         'payroll.show' => 'payroll.index',
         'projects.show' => 'projects.index',
+        'purchases.requisitions.show' => 'purchases.requisitions.index',
         'purchases.show' => 'purchases.index',
         'reports.attendance' => 'reports.index',
         'reports.hr' => 'reports.index',
@@ -61,6 +63,7 @@ class Sidebar
             ['tasks.index', 'Все задачи', 'list', null],
             ['tasks.mine', 'Мои задачи', 'user-check', null],
             ['tasks.overdue', 'Просроченные', 'alarm', null],
+            ['tasks.categories.index', 'Категории задач', 'category', 'tasks.view'],
         ]],
         ['module', 'Обучение', 'school', 'lms.view', [
             ['lms.index', 'Курсы и доски', 'book', null],
@@ -127,7 +130,11 @@ class Sidebar
             ['inventory.suppliers', 'Поставщики', 'truck-delivery', 'inventory.view'],
             ['inventory.movements', 'Движения', 'arrows-exchange', 'inventory.view'],
         ]],
-        ['purchases.index', 'Закупки', 'shopping-cart', 'purchases.view'],
+        ['module', 'Закупки', 'shopping-cart', null, [
+            ['purchases.index', 'Заказы', 'shopping-cart', 'purchases.view'],
+            ['purchases.requisitions.index', 'Заявки', 'file-plus', 'purchases.view'],
+            ['purchases.debts.index', 'Долги поставщикам', 'receipt-refund', 'purchases.view'],
+        ]],
 
         ['_', 'Финансы', 'wallet'],
         ['module', 'Денежные операции', 'cash-banknote', null, [
@@ -136,6 +143,8 @@ class Sidebar
             ['finance.transactions.index', 'Доходы и расходы', 'receipt', 'finance.view'],
             ['finance.budgets.index', 'Бюджеты', 'target', 'finance.view'],
             ['finance.categories.index', 'Статьи', 'category', 'finance.view'],
+            ['finance.bank-statements.index', 'Банковские выписки', 'file-import', 'finance.view'],
+            ['finance.cash-flow.index', 'Cash flow', 'chart-line', 'finance.view'],
         ]],
         ['module', 'Бухгалтерия', 'book-2', null, [
             ['accounting.chart.index', 'План счетов', 'list-numbers', 'accounting.view'],

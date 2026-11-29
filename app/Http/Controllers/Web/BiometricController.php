@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Web;
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\Biometric\Services\BiometricConsentService;
 use App\Domains\Biometric\Services\BiometricService;
+use App\Domains\Biometric\Services\TerminalAcceptanceService;
 use App\Http\Controllers\Controller;
 use App\Models\BiometricConsent;
 use App\Models\BiometricDevice;
@@ -14,6 +15,7 @@ use App\Models\BiometricEnrollment;
 use App\Models\BiometricEvent;
 use App\Models\BiometricProfile;
 use App\Models\Employee;
+use App\Models\TerminalAcceptance;
 use App\Models\User;
 use App\Shared\Enums\BiometricDeviceType;
 use App\Shared\Enums\DeviceStatus;
@@ -110,6 +112,12 @@ class BiometricController extends Controller
                 ->keyBy('employee_id'),
             'consentPolicyVersion' => $this->consents->policyVersion(),
             'canManageConsent' => auth()->user() instanceof User && app(PermissionService::class)->check(auth()->user(), 'biometry.privacy.manage'),
+            // HR-03: принятые терминалы своей компании
+            'acceptedDevices' => TerminalAcceptance::query()
+                ->where('company_id', $companyId)
+                ->where('status', 'accepted')
+                ->get()
+                ->keyBy('device_id'),
         ]);
     }
 
@@ -166,6 +174,32 @@ class BiometricController extends Controller
         $this->audit->log($request->user(), 'device.updated', 'biometric_device', $device->id, null, $validated);
 
         return back()->with('status', __('Устройство обновлено'));
+    }
+
+    /** HR-03: приёмка терминала по чек-листу (event_id защищает от повтора). */
+    public function acceptDevice(Request $request, BiometricDevice $device): RedirectResponse
+    {
+        $user = $request->user();
+        \assert($user instanceof User);
+        abort_unless(app(PermissionService::class)->check($user, 'biometry.devices.manage'), 403);
+        TenantGuard::ensure($device, $user->employee);
+
+        $validated = $request->validate([
+            'checklist' => ['required', 'array', 'min:1'],
+            'checklist.*' => ['boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'event_id' => ['sometimes', 'nullable', 'string', 'max:64'],
+        ]);
+
+        app(TerminalAcceptanceService::class)->accept(
+            $device,
+            $user,
+            $validated['checklist'],
+            $validated['notes'] ?? null,
+            $validated['event_id'] ?? null,
+        );
+
+        return back()->with('status', __('Терминал принят в эксплуатацию'));
     }
 
     public function deleteDevice(BiometricDevice $device): RedirectResponse

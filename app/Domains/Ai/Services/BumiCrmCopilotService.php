@@ -9,6 +9,7 @@ use App\Domains\Crm\Services\CrmService;
 use App\Models\CrmActivity;
 use App\Models\CrmClient;
 use App\Models\CrmDeal;
+use App\Models\CrmPipelineStage;
 use App\Models\Employee;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
@@ -75,7 +76,7 @@ final class BumiCrmCopilotService
             $openDeals++;
             $amount = round((float) $deal->amount, 2);
             $code = $deal->pipelineStage?->code ?? $deal->stage->value;
-            /** @var \App\Models\CrmPipelineStage|null $stage */
+            /** @var CrmPipelineStage|null $stage */
             $stage = $stages->firstWhere('code', $code);
             $probability = (int) ($stage?->probability ?? $deal->probability ?? 0);
             $weighted = round($amount * $probability / 100, 2);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Finance\Services;
 
+use App\Models\Company;
 use App\Models\FinAccount;
 use App\Models\FinBudget;
 use App\Models\FinCategory;
@@ -29,6 +30,10 @@ use LogicException;
  */
 class FinanceService
 {
+    public function __construct(
+        protected ExchangeRateService $exchangeRates,
+    ) {}
+
     /**
      * Счета компании с рассчитанным балансом (атрибут balance).
      *
@@ -61,6 +66,9 @@ class FinanceService
      *
      * Monetary totals are null when currencies differ; never imply an exchange rate.
      * Legacy invoices/budgets have no currency field and cannot be assigned one in a mixed ledger.
+     * base_currency_totals converts known-currency account amounts into companies.base_currency
+     * using the month-end rate; a missing/invalid rate makes the total null (never a stale rate).
+     * Its unpaid/budget_planned stay null: legacy documents have no currency to convert.
      *
      * @return array<string, mixed>
      */
@@ -86,6 +94,24 @@ class FinanceService
         $mixed = count($byCurrency) > 1;
         $single = $byCurrency === [] ? ['balance' => 0.0, 'income' => 0.0, 'expense' => 0.0, 'profit' => 0.0] : reset($byCurrency);
 
+        $baseCurrency = strtoupper(trim((string) (Company::query()->whereKey($companyId)->value('base_currency') ?: 'TJS')));
+        $converted = [];
+        $convertible = $byCurrency !== [];
+        foreach ($byCurrency as $currency => $values) {
+            $rate = $this->exchangeRates->rate($currency, $baseCurrency, $end, $companyId);
+            if ($rate === null) {
+                $convertible = false;
+                break;
+            }
+
+            foreach (['balance', 'income', 'expense', 'profit'] as $field) {
+                $converted[$field] = ($converted[$field] ?? 0.0) + $values[$field] * $rate;
+            }
+        }
+        foreach (['balance', 'income', 'expense', 'profit'] as $field) {
+            $converted[$field] = $convertible ? round($converted[$field] ?? 0.0, 2) : null;
+        }
+
         $openInvoices = FinInvoice::query()
             ->where('company_id', $companyId)
             ->open()
@@ -102,6 +128,8 @@ class FinanceService
             'currency' => count($byCurrency) === 1 ? array_key_first($byCurrency) : null,
             'mixed_currencies' => $mixed,
             'by_currency' => $byCurrency,
+            'base_currency' => $baseCurrency,
+            'base_currency_totals' => $converted + ['unpaid' => null, 'budget_planned' => null],
             'balance' => $mixed ? null : $single['balance'],
             'income' => $mixed ? null : $single['income'],
             'expense' => $mixed ? null : $single['expense'],
@@ -232,6 +260,8 @@ class FinanceService
 
     /**
      * Бюджеты месяца с фактическим исполнением.
+     * actual_in_base_currency — факт по месячной дате курса; null без корректного курса.
+     * План остаётся без валюты (planned_in_base_currency === null).
      *
      * @return Collection<int, FinBudget>
      */
@@ -249,6 +279,7 @@ class FinanceService
 
         $mixed = FinAccount::query()->where('company_id', $companyId)
             ->distinct()->count(DB::raw('UPPER(currency)')) > 1;
+        $baseCurrency = strtoupper(trim((string) (Company::query()->whereKey($companyId)->value('base_currency') ?: 'TJS')));
 
         foreach ($budgets as $budget) {
             $query = FinTransaction::query()
@@ -268,12 +299,28 @@ class FinanceService
             $actual = $mixed ? null : (float) array_sum($actuals);
             $planned = (float) $budget->planned_amount;
 
+            $actualInBase = 0.0;
+            $convertible = true;
+            foreach ($actuals as $currency => $amount) {
+                $rate = $this->exchangeRates->rate($currency, $baseCurrency, $end, $companyId);
+                if ($rate === null) {
+                    $convertible = false;
+                    break;
+                }
+
+                $actualInBase += $amount * $rate;
+            }
+
             $budget->setAttribute('actual', $actual);
             $budget->setAttribute('actual_by_currency', $actuals);
             $budget->setAttribute(
                 'usage_percent',
                 ! $mixed && $planned > 0 ? round($actual / $planned * 100, 1) : null,
             );
+            $budget->setAttribute('base_currency', $baseCurrency);
+            $budget->setAttribute('actual_in_base_currency', $convertible ? round($actualInBase, 2) : null);
+            // План хранится без валюты: конвертировать нечего.
+            $budget->setAttribute('planned_in_base_currency', null);
         }
 
         return $budgets;

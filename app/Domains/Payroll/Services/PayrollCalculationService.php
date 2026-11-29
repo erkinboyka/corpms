@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Payroll\Services;
 
+use App\Domains\Payroll\Calculation\PayrollAmounts;
 use App\Domains\Workflow\WorkflowEngine;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
@@ -13,6 +14,7 @@ use App\Models\LeaveRequest;
 use App\Models\PayrollLine;
 use App\Models\PayrollPayment;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollTaxData;
 use App\Models\SalaryComponent;
 use App\Models\User;
 use App\Models\WorkSchedule;
@@ -331,7 +333,7 @@ class PayrollCalculationService
                 $currency = EmployeeSalary::query()
                     ->where('employee_id', $employeeId)
                     ->orderByDesc('effective_from')
-                    ->value('currency') ?: 'TJS';
+                    ->value('currency') ?: (string) config('corpms.payroll.currency', 'TJS');
 
                 PayrollPayment::create([
                     'company_id' => $period->company_id,
@@ -383,36 +385,17 @@ class PayrollCalculationService
         float $overtimeHours,
     ): ?array {
         $rate = (float) $component->rate;
-        $baseCents = (int) round($base * 100);
-        $rateCents = (int) round($rate * 100);
 
-        [$quantity, $rateForLine, $amountCents] = match ($component->calculation) {
-            PayrollCalculation::Fixed => [
-                1.0,
-                $component->kind === PayrollComponentKind::Earning ? $base : $rate,
-                $component->kind === PayrollComponentKind::Earning ? $baseCents : $rateCents,
-            ],
-            PayrollCalculation::Hourly => [
-                $workedHours,
-                $rate,
-                // часы × ставка, но в центах: round(round(hours,2) × rateCents)
-                (int) round($workedHours * $rateCents),
-            ],
-            PayrollCalculation::Overtime => [
-                $overtimeHours,
-                $rate,
-                (int) round($overtimeHours * $rateCents),
-            ],
-            PayrollCalculation::Percent => [
-                1.0,
-                $rate,
-                // процент от оклада: baseCents × rate(%) / 100
-                (int) round($baseCents * $rate / 100),
-            ],
-            PayrollCalculation::Manual => [1.0, $rate, $rateCents],
-        };
+        $line = PayrollAmounts::line(
+            $component->calculation,
+            $component->kind,
+            $base,
+            $rate,
+            $workedHours,
+            $overtimeHours,
+        );
 
-        if ($amountCents <= 0) {
+        if ($line['amount_cents'] <= 0) {
             return null; // нулевые строки не показываем
         }
 
@@ -420,9 +403,9 @@ class PayrollCalculationService
             'period_id' => $periodId,
             'employee_id' => $employeeId,
             'component_id' => $component->id,
-            'quantity' => round($quantity, 2),
-            'rate' => round($rateForLine, 4),
-            'amount' => $amountCents / 100,
+            'quantity' => $line['quantity'],
+            'rate' => $line['rate'],
+            'amount' => $line['amount_cents'] / 100,
             'source' => PayrollLineSource::Auto->value,
             'note' => null,
             'created_at' => now(),
@@ -430,30 +413,99 @@ class PayrollCalculationService
         ];
     }
 
-    /** Пересчёт итогов периода по всем строкам (включая ручные). Суммирование — в целых центах. */
-    protected function refreshTotals(PayrollPeriod $period, User $actor): void
+    /**
+     * Пересчёт итогов периода по всем строкам (включая данные документа).
+     * Суммирование — в целых центах; статус явно задаётся вызывающим.
+     */
+    protected function refreshTotals(PayrollPeriod $period, User $actor, ?PayrollPeriodStatus $status = null): void
     {
         /** @var Collection<int, PayrollLine> $lines */
         $lines = $period->lines()->with('component')->get();
 
-        $toCents = static fn (mixed $amount): int => (int) round(((float) $amount) * 100);
-
         $grossCents = $lines
             ->filter(fn (PayrollLine $l) => $l->component->kind === PayrollComponentKind::Earning)
-            ->sum(fn (PayrollLine $l) => $toCents($l->amount));
+            ->sum(fn (PayrollLine $l) => PayrollAmounts::cents($l->amount));
 
         $deductionCents = $lines
             ->filter(fn (PayrollLine $l) => $l->component->kind === PayrollComponentKind::Deduction)
-            ->sum(fn (PayrollLine $l) => $toCents($l->amount));
+            ->sum(fn (PayrollLine $l) => PayrollAmounts::cents($l->amount));
 
-        $period->update([
-            'status' => PayrollPeriodStatus::Calculated,
+        $status ??= PayrollPeriodStatus::Calculated;
+        $values = [
+            'status' => $status,
             'gross_amount' => $grossCents / 100,
             'deduction_amount' => $deductionCents / 100,
-            'net_amount' => ($grossCents - $deductionCents) / 100,
+            'net_amount' => PayrollAmounts::net($grossCents, $deductionCents) / 100,
             'employees_count' => $lines->pluck('employee_id')->unique()->count(),
-            'calculated_at' => now(),
-            'calculated_by' => $actor->id,
-        ]);
+        ];
+
+        if ($status === PayrollPeriodStatus::Calculated) {
+            $values['calculated_at'] = now();
+            $values['calculated_by'] = $actor->id;
+        }
+
+        $period->update($values);
+    }
+
+    /**
+     * REG-01: сохранить ставку/сумму налога как данные документа.
+     *
+     * Сумма берётся из запроса как есть и никогда не выводится из ставки: правила
+     * начисления налогов ТР не утверждены. Строка ведомости создаётся с source=manual
+     * и поэтому не затирается авто-пересчётом.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function saveTaxData(PayrollPeriod $period, array $data, User $actor): PayrollTaxData
+    {
+        return DB::transaction(function () use ($period, $data, $actor): PayrollTaxData {
+            /** @var PayrollPeriod $period */
+            $period = PayrollPeriod::query()->whereKey($period->id)->lockForUpdate()->firstOrFail();
+            if (in_array($period->status, [PayrollPeriodStatus::Draft, PayrollPeriodStatus::Calculated], true) === false) {
+                throw new LogicException(__('Налоговые данные можно менять только в черновике или рассчитанной ведомости'));
+            }
+
+            $employeeId = (int) $data['employee_id'];
+            $componentId = (int) $data['component_id'];
+            $rate = isset($data['rate']) && $data['rate'] !== '' && $data['rate'] !== null
+                ? (float) $data['rate']
+                : null;
+
+            $record = PayrollTaxData::query()->updateOrCreate(
+                [
+                    'period_id' => $period->id,
+                    'employee_id' => $employeeId,
+                    'component_id' => $componentId,
+                ],
+                [
+                    'company_id' => $period->company_id,
+                    'rate' => $rate,
+                    'amount' => (float) $data['amount'],
+                    'note' => $data['note'] ?? null,
+                    'provided_by' => $actor->id,
+                    'provided_at' => now(),
+                ],
+            );
+
+            $amountCents = PayrollAmounts::cents($data['amount']);
+            PayrollLine::query()->updateOrCreate(
+                [
+                    'period_id' => $period->id,
+                    'employee_id' => $employeeId,
+                    'component_id' => $componentId,
+                    'source' => PayrollLineSource::Manual->value,
+                ],
+                [
+                    'quantity' => 1,
+                    'rate' => $rate ?? 0,
+                    'amount' => $amountCents / 100,
+                    'note' => trim(__('Данные документа (REG-01)').' '.((string) ($data['note'] ?? ''))),
+                ],
+            );
+
+            $this->refreshTotals($period, $actor, $period->status);
+
+            return $record;
+        });
     }
 }

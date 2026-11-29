@@ -10,10 +10,10 @@ use App\Domains\Bi\Services\BiService;
 use App\Domains\DashboardGen\Jobs\GenerateAiDashboard;
 use App\Domains\DashboardGen\Services\AiClient;
 use App\Domains\DashboardGen\Services\BiAnalystChat;
-use App\Domains\DashboardGen\Services\WidgetCatalog;
-use App\Domains\DashboardGen\Services\WidgetSpecCompiler;
 use App\Domains\DashboardGen\Services\BiInstructionGuard;
+use App\Domains\DashboardGen\Services\WidgetCatalog;
 use App\Domains\DashboardGen\Services\WidgetQueryRunner;
+use App\Domains\DashboardGen\Services\WidgetSpecCompiler;
 use App\Http\Controllers\Controller;
 use App\Models\BiChatMessage;
 use App\Models\BiDashboard;
@@ -26,6 +26,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -288,9 +289,9 @@ class BiDashboardController extends Controller
             return back()->with('error', __('AI не настроен: проверьте AI_BASE_URL и AI_API_KEY.'));
         }
 
-        $lock = \Illuminate\Support\Facades\Cache::lock('bi-generate:company:'.$me->company_id, 15);
+        $lock = Cache::lock('bi-generate:company:'.$me->company_id, 15);
 
-        if (!$lock->get()) {
+        if (! $lock->get()) {
             return back()->with('error', __('Генерация уже запущена. Дождитесь завершения текущего запроса.'));
         }
 
@@ -355,7 +356,7 @@ class BiDashboardController extends Controller
 
         $spec = $widget->query_spec;
 
-        if (!is_array($spec) || $spec === []) {
+        if (! is_array($spec) || $spec === []) {
             return $base + ['content' => null, 'last_error' => $widget->last_error ?? __('Спецификация запроса отсутствует.')];
         }
 
@@ -373,7 +374,7 @@ class BiDashboardController extends Controller
         $runner = new WidgetQueryRunner(companyId: $companyId);
         $result = $runner->run($spec, (string) $widget->widget_family, $widget->widget_type);
 
-        if (!($result['ok'] ?? false)) {
+        if (! ($result['ok'] ?? false)) {
             return $base + ['content' => null, 'last_error' => (string) ($result['error'] ?? __('Ошибка запроса.'))];
         }
 
@@ -393,7 +394,7 @@ class BiDashboardController extends Controller
     private function widgetHasData(array $content): bool
     {
         foreach (['rows', 'counters', 'categories', 'points', 'x', 'y'] as $key) {
-            if (!empty($content[$key])) {
+            if (! empty($content[$key])) {
                 return true;
             }
         }
@@ -412,7 +413,7 @@ class BiDashboardController extends Controller
             return false;
         }
 
-        return !empty($content['series']);
+        return ! empty($content['series']);
     }
 
     /** Добавление виджета на дашборд. */
@@ -480,7 +481,7 @@ class BiDashboardController extends Controller
         $type = $validated['widget_type'] ?? null;
         $type = is_string($type) && $type !== '' ? $type : null;
 
-        if (!$catalog->hasType($family, $type)) {
+        if (! $catalog->hasType($family, $type)) {
             $type = $catalog->defaultType($family);
         }
 

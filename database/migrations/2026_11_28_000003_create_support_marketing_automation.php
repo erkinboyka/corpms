@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Shared\Enums\AutomationAction;
 use App\Shared\Enums\AutomationTrigger;
 use App\Shared\Enums\MarketingCampaignStatus;
 use App\Shared\Enums\MarketingRecipientStatus;

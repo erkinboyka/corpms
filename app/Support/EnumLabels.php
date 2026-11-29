@@ -33,8 +33,22 @@ final class EnumLabels
             'document_sign' => 'Подписание', 'document_review' => 'Проверка документа',
             'service' => 'Служебная',
         ],
+        'task_reminder_status' => [
+            'pending' => 'Ожидает', 'sent' => 'Отправлено', 'cancelled' => 'Отменено',
+        ],
+        'task_recurrence_frequency' => [
+            'daily' => 'Ежедневно', 'weekly' => 'Еженедельно', 'monthly' => 'Ежемесячно',
+        ],
         'employee_status' => [
             'active' => 'Работает', 'inactive' => 'Не активен', 'dismissed' => 'Уволен',
+        ],
+        'employment_type' => [
+            'full_time' => 'Полная занятость', 'part_time' => 'Частичная занятость',
+            'contract' => 'Договор', 'intern' => 'Стажёр',
+        ],
+        'employee_history_event' => [
+            'hired' => 'Приём', 'transfer' => 'Перевод',
+            'employment_type_changed' => 'Тип занятости', 'status_changed' => 'Статус',
         ],
         'attendance_status' => [
             'on_time' => 'Вовремя', 'late' => 'Опоздание', 'absent' => 'Отсутствие',
@@ -86,6 +100,9 @@ final class EnumLabels
         ],
         'device_status' => [
             'online' => 'Онлайн', 'offline' => 'Офлайн', 'disabled' => 'Отключён',
+        ],
+        'terminal_acceptance_status' => [
+            'accepted' => 'Принят', 'rejected' => 'Отклонён',
         ],
         'device_direction' => [
             'in' => 'Вход', 'out' => 'Выход', 'both' => 'Вход/выход',
@@ -168,6 +185,16 @@ final class EnumLabels
             'draft' => 'Черновик', 'ordered' => 'Размещён',
             'received' => 'Принят', 'cancelled' => 'Отменён',
         ],
+        'purchase_requisition_status' => [
+            'draft' => 'Черновик', 'submitted' => 'На согласовании',
+            'approved' => 'Согласована', 'rejected' => 'Отклонена',
+            'cancelled' => 'Отменена', 'converted' => 'В заказ',
+        ],
+        'purchase_quote_status' => [
+            'draft' => 'Черновик', 'submitted' => 'Предложен',
+            'selected' => 'Выбран', 'rejected' => 'Отклонён',
+            'expired' => 'Истёк',
+        ],
         'crm_client_kind' => [
             'company' => 'Организация', 'person' => 'Частное лицо',
         ],
@@ -192,6 +219,25 @@ final class EnumLabels
             'call' => 'Звонок', 'meeting' => 'Встреча', 'email' => 'Письмо',
             'task' => 'Задача', 'note' => 'Заметка',
         ],
+        'sales_quote_status' => [
+            'draft' => 'Черновик', 'sent' => 'Отправлено', 'accepted' => 'Принято',
+            'rejected' => 'Отклонено', 'converted' => 'В заказ',
+        ],
+        'sales_order_status' => [
+            'draft' => 'Черновик', 'confirmed' => 'Подтверждён', 'invoiced' => 'Выставлен счёт',
+            'shipped' => 'Отгружен', 'paid' => 'Оплачен', 'cancelled' => 'Отменён',
+            'returned' => 'Возвращён',
+        ],
+        'sales_return_status' => [
+            'draft' => 'Черновик', 'confirmed' => 'Проведён', 'cancelled' => 'Отменён',
+        ],
+        'crm_assignment_strategy' => [
+            'manual' => 'Вручную', 'owner' => 'Ответственный', 'round_robin' => 'По очереди',
+        ],
+        'crm_pipeline_field_type' => [
+            'text' => 'Текст', 'number' => 'Число', 'date' => 'Дата',
+            'select' => 'Список', 'boolean' => 'Да/нет',
+        ],
         'fin_account_kind' => [
             'cash' => 'Касса', 'bank' => 'Расчётный счёт',
         ],
@@ -211,6 +257,18 @@ final class EnumLabels
         ],
         'fin_transaction_source' => [
             'manual' => 'Ручной ввод', 'invoice_payment' => 'Оплата счёта',
+            'purchase_obligation_payment' => 'Оплата обязательства',
+            'sale_refund' => 'Возврат продажи',
+            'supplier_invoice_payment' => 'Оплата счёта поставщика',
+        ],
+        'fin_bank_statement_status' => [
+            'draft' => 'Загружена', 'reconciled' => 'Сверена', 'closed' => 'Закрыта',
+        ],
+        'fin_bank_statement_line_status' => [
+            'unmatched' => 'Не сопоставлена', 'matched' => 'Сопоставлена', 'ignored' => 'Игнорируется',
+        ],
+        'fin_bank_match_rule' => [
+            'reference' => 'По номеру', 'amount_date_description' => 'По сумме/дате/описанию',
         ],
         'acc_account_kind' => [
             'asset' => 'Актив', 'liability' => 'Пассив', 'equity' => 'Капитал',
@@ -309,6 +367,8 @@ final class EnumLabels
         'document.submitted' => 'Отправка документа',
         'document.version_added' => 'Добавлена версия документа',
         'document_category.created' => 'Категория документов создана',
+        'employee.hired' => 'Приём сотрудника',
+        'employee.history_recorded' => 'Кадровое изменение',
         'employee.roles_changed' => 'Роли сотрудника изменены',
         'employee.updated' => 'Сотрудник обновлён',
         'holiday.created' => 'Праздник создан',
@@ -339,7 +399,11 @@ final class EnumLabels
         'purchase.obligation_cancelled' => 'Отмена финансового обязательства',
         'purchase.obligation_created' => 'Создание финансового обязательства',
         'purchase.obligation_paid' => 'Оплата финансового обязательства',
+        'purchase.invoice_created' => 'Выставлен счёт поставщика',
+        'purchase.invoice_paid' => 'Оплата счёта поставщика',
+        'purchase.invoice_cancelled' => 'Отмена счёта поставщика',
         'report.exported' => 'Экспорт отчёта',
+        'schedule.shift_created' => 'Смена графика добавлена',
         'schedule.updated' => 'График обновлён',
         'signature.declined' => 'Отказ от подписи',
         'signature.otp_blocked' => 'Блокировка OTP',
@@ -350,12 +414,25 @@ final class EnumLabels
         'signature.signed' => 'Документ подписан',
         'signature.tampered' => 'Нарушение целостности подписи',
         'task.assigned' => 'Назначение задачи',
+        'terminal.accepted' => 'Терминал принят в эксплуатацию',
         'task.attachment_added' => 'Вложение добавлено к задаче',
         'task.attachment_removed' => 'Вложение удалено из задачи',
+        'task.checklist_added' => 'Шаг чек-листа добавлен',
+        'task.checklist_toggled' => 'Шаг чек-листа изменён',
+        'task.checklist_removed' => 'Шаг чек-листа удалён',
         'task.completed' => 'Завершение задачи',
         'task.created' => 'Задача создана',
         'task.deleted' => 'Задача удалена',
+        'task.recurrence_disabled' => 'Повторение задачи отключено',
+        'task.recurrence_enabled' => 'Повторение задачи включено',
+        'task.recurrence_generated' => 'Повторяющаяся задача создана',
+        'task.reminder_cancelled' => 'Напоминание отменено',
+        'task.reminder_created' => 'Напоминание создано',
+        'task.reminder_sent' => 'Напоминание отправлено',
         'task.status_changed' => 'Изменение статуса задачи',
+        'task_category.created' => 'Категория задач создана',
+        'task_category.deleted' => 'Категория задач удалена',
+        'task_category.updated' => 'Категория задач обновлена',
     ];
 
     /** @var array<string, string> */

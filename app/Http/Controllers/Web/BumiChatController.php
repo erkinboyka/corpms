@@ -96,6 +96,9 @@ class BumiChatController extends Controller
                 'mood' => $reaction->mood->value,
                 'reason' => $reaction->reason,
                 'source' => (bool) ($payload['grounded'] ?? false) ? 'llm' : 'local',
+                'local_only' => (bool) ($payload['local_only'] ?? false),
+                'action_plan_id' => $payload['action_plan_id'] ?? null,
+                'approval_url' => $payload['approval_url'] ?? null,
             ],
             (bool) $payload['ok'],
         );

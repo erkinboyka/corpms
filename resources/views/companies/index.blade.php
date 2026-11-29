@@ -63,6 +63,7 @@
                         <div class="crm-entity__meta">
                             <span><i class="ti ti-map-pin me-1"></i>{{ $company->region ?? __('регион не указан') }}</span>
                             <span><i class="ti ti-clock me-1"></i>{{ $company->timezone ?? '—' }}</span>
+                            <span><i class="ti ti-currency-exchange me-1"></i>{{ __('Базовая валюта') }} {{ $company->base_currency ?? '—' }}</span>
                             @if ($company->inn)<span><i class="ti ti-building-bank me-1"></i>{{ __('ИНН') }} {{ $company->inn }}</span>@endif
                         </div>
                         <div class="crm-entity__footer">
@@ -86,20 +87,21 @@
     </div>
     <div data-view-only="list">
         <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table table-hover">
-            <thead><tr><th>{{ __('Компания') }}</th><th>{{ __('Код') }}</th><th>{{ __('Регион') }}</th><th>{{ __('ИНН') }}</th><th>{{ __('Структура') }}</th><th class="w-1"></th></tr></thead>
+            <thead><tr><th>{{ __('Компания') }}</th><th>{{ __('Код') }}</th><th>{{ __('Базовая валюта') }}</th><th>{{ __('Регион') }}</th><th>{{ __('ИНН') }}</th><th>{{ __('Структура') }}</th><th class="w-1"></th></tr></thead>
             <tbody>
             @forelse ($companyCards as $entry)
                 @php $company = $entry['company']; @endphp
                 <tr data-crm-filter-item>
                     <td><div class="d-flex align-items-center gap-2"><span class="avatar avatar-sm rounded">{{ $entry['initials'] }}</span><div><div class="fw-medium">{{ $company->name }}</div><div class="text-secondary small">{{ $company->timezone ?? '—' }}@if (! $company->is_active) · {{ __('архив') }}@endif</div></div></div></td>
                     <td class="text-secondary">{{ $company->code }}</td>
+                    <td class="text-secondary">{{ $company->base_currency ?? '—' }}</td>
                     <td class="text-secondary">{{ $company->region ?? '—' }}</td>
                     <td class="text-secondary">{{ $company->inn ?? '—' }}</td>
                     <td><span class="crm-chip">{{ $company->departments_count }} {{ __('отд.') }}</span> <span class="crm-chip">{{ $company->employees_count }} {{ __('сотр.') }}</span></td>
                     <td>@can('checkBoxPermission', 'companies.manage')<div class="d-inline-flex gap-1 crm-row-actions"><button class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#editCompany-{{ $company->id }}"><i class="ti ti-pencil"></i></button><form method="post" action="{{ route('companies.destroy', $company) }}" data-confirm="{{ __('Удалить компанию') }} «{{ $company->name }}»?" data-confirm-danger="1">@csrf @method('DELETE')<button class="btn btn-sm btn-ghost-danger"><i class="ti ti-trash"></i></button></form></div>@endcan</td>
                 </tr>
             @empty
-                <tr><td colspan="6">@include('partials.empty-state', ['icon' => 'building', 'title' => __('Компаний пока нет'), 'text' => __('Добавьте первое юридическое лицо, чтобы начать структуру организации.')])</td></tr>
+                <tr><td colspan="7">@include('partials.empty-state', ['icon' => 'building', 'title' => __('Компаний пока нет'), 'text' => __('Добавьте первое юридическое лицо, чтобы начать структуру организации.')])</td></tr>
             @endforelse
             </tbody>
         </table></div></div>
@@ -126,6 +128,13 @@
                             <label class="form-label" for="nc-code">{{ __('Код') }}<span class="req">*</span></label>
                             <input type="text" id="nc-code" name="code" class="form-control" value="{{ old('code') }}" placeholder="ROM" required>
                         </div>
+                        @include('partials.currency-select', [
+                            'id' => 'nc-base-currency',
+                            'name' => 'base_currency',
+                            'value' => old('base_currency', 'TJS'),
+                            'label' => __('Базовая валюта'),
+                            'required' => true,
+                        ])
                         <div class="crm-form__field">
                             <label class="form-label" for="nc-address">{{ __('Адрес') }}</label>
                             <input type="text" id="nc-address" name="address" class="form-control" value="{{ old('address') }}" placeholder="{{ __("г. Москва, ул. Ленина, 1") }}" autocomplete="off">
@@ -220,6 +229,13 @@
                             <label class="form-label" for="ec{{ $company->id }}-code">{{ __('Код') }}<span class="req">*</span></label>
                             <input type="text" id="ec{{ $company->id }}-code" name="code" class="form-control" value="{{ old('code', $company->code) }}" required>
                         </div>
+                        @include('partials.currency-select', [
+                            'id' => "ec{$company->id}-base-currency",
+                            'name' => 'base_currency',
+                            'value' => old('base_currency', $company->base_currency ?? 'TJS'),
+                            'label' => __('Базовая валюта'),
+                            'required' => true,
+                        ])
                     </div>
                     <div class="crm-form__field">
                         <label class="form-label" for="ec{{ $company->id }}-legal">{{ __('Полное наименование') }}</label>

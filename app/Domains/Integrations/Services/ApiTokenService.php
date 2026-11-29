@@ -8,10 +8,12 @@ use App\Domains\Audit\Services\AuditService;
 use App\Models\ApiToken;
 use App\Models\Employee;
 use App\Models\User;
+use App\Shared\Enums\PermissionScope;
 use App\Shared\Permissions\PermissionMatrix;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -49,7 +51,7 @@ final class ApiTokenService
 
     /**
      * @param  list<string>  $abilities
-     * @return array{0: ApiToken, 1: string}  модель и plain-токен (показывается один раз)
+     * @return array{0: ApiToken, 1: string} модель и plain-токен (показывается один раз)
      */
     public function issue(User $actor, Employee $me, array $abilities, string $name, ?int $ttlDays = null): array
     {
@@ -140,11 +142,11 @@ final class ApiTokenService
         return array_key_exists($ability, $token->abilities ?? []);
     }
 
-    public function scope(ApiToken $token, string $ability): ?\App\Shared\Enums\PermissionScope
+    public function scope(ApiToken $token, string $ability): ?PermissionScope
     {
         $scope = $token->abilities[$ability] ?? null;
 
-        return is_string($scope) ? \App\Shared\Enums\PermissionScope::tryFrom($scope) : null;
+        return is_string($scope) ? PermissionScope::tryFrom($scope) : null;
     }
 
     /** @return array<string, mixed> безопасное представление для ответа API */
@@ -175,16 +177,16 @@ final class ApiTokenService
         $query->where('company_id', $token->company_id);
 
         return match ($scope) {
-            \App\Shared\Enums\PermissionScope::Company => $query,
-            \App\Shared\Enums\PermissionScope::Department => $employee->department_id !== null
+            PermissionScope::Company => $query,
+            PermissionScope::Department => $employee->department_id !== null
                 ? $query->where('department_id', $employee->department_id)
                 : $query->whereKey($employee->id),
-            \App\Shared\Enums\PermissionScope::Own => $query->whereKey($employee->id),
+            PermissionScope::Own => $query->whereKey($employee->id),
         };
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, ApiToken> */
-    public function forCompany(int $companyId): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, ApiToken> */
+    public function forCompany(int $companyId): Collection
     {
         return ApiToken::query()
             ->where('company_id', $companyId)

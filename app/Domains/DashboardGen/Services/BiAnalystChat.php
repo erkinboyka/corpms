@@ -457,18 +457,18 @@ class BiAnalystChat
 
         return "Ты Bumi, BI-аналитик текущего дашборда «{$dashboard->name}». "
             ."Отвечай на языке пользователя, коротко и только по данным схемы.\n"
-            ."Для изменений дашборда обязательно вызывай инструменты add_widget, update_widget или set_filter. "
+            .'Для изменений дашборда обязательно вызывай инструменты add_widget, update_widget или set_filter. '
             ."Никогда не пиши SQL в тексте ответа и не выдумывай значения.\n"
-            ."spec — структурированная спецификация, а не SQL: {\"queries\":{\"main\":{"
-            ."\"from\":\"crm_clients\",\"alias\":\"c\",\"select\":["
+            .'spec — структурированная спецификация, а не SQL: {"queries":{"main":{'
+            .'"from":"crm_clients","alias":"c","select":['
             ."{\"expr\":\"count\",\"as\":\"value\"}]}},\"shape\":\"counters\",\"presentation\":{}}.\n"
-            ."Доступные expr: column, count, sum, avg, min, max, month, year, date, literal. "
-            ."Операции в where: =, !=, >, >=, <, <=, like, in, not in, is null, is not null. "
+            .'Доступные expr: column, count, sum, avg, min, max, month, year, date, literal. '
+            .'Операции в where: =, !=, >, >=, <, <=, like, in, not in, is null, is not null. '
             ."П company_id платформа фильтрует сама — не подставляй его вручную.\n"
             ."Семейства виджетов: {$catalogText}. Форма по семейству: mini-counters/table/pie/radial/funnel/treemap → "
             ."counters/rows/series_values; bar/line/radar/combo/heatmap → series_matrix; scatter → points.\n"
-            ."Текущие виджеты: ".json_encode($widgets, JSON_UNESCAPED_UNICODE)."\n"
+            .'Текущие виджеты: '.json_encode($widgets, JSON_UNESCAPED_UNICODE)."\n"
             ."Схема таблиц:\n{$schemaText}\n"
-            ."Если данных не хватает — объясни, не вызывай инструмент с выдуманной колонкой.";
+            .'Если данных не хватает — объясни, не вызывай инструмент с выдуманной колонкой.';
     }
 }

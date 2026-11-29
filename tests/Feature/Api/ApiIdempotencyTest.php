@@ -14,6 +14,7 @@ use App\Models\WebhookSubscription;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** P2-2a: Idempotency-Key, канонический hash тела и 409 при robot-conflict. */
@@ -53,7 +54,7 @@ final class ApiIdempotencyTest extends TestCase
     }
 
     /** @param array<string, mixed> $payload */
-    private function createSubscription(array $payload, string $key): \Illuminate\Testing\TestResponse
+    private function createSubscription(array $payload, string $key): TestResponse
     {
         return $this->postJson('/api/v1/webhooks', $payload, [
             'Authorization' => 'Bearer '.$this->token,

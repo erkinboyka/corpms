@@ -18,6 +18,7 @@ use App\Shared\Enums\OffsiteRequestStatus;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use LogicException;
 
 /**
@@ -85,7 +86,7 @@ class AttendanceOffsiteService
                 $approver,
                 'attendance.offsite.requested',
                 __('Заявка на удалённую работу'),
-                $this->employeeName($target).' — '.$day.'. '.\Illuminate\Support\Str::limit($reason, 200),
+                $this->employeeName($target).' — '.$day.'. '.Str::limit($reason, 200),
                 $offsite,
             );
         }

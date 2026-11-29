@@ -68,7 +68,7 @@ class EntityPhotoService
         // путь, относительный текущего домена, чтобы фото рендерилось везде.
         $relative = $parts['path'] ?? $url;
         if (isset($parts['query']) && $parts['query'] !== '') {
-            $relative .= '?' . $parts['query'];
+            $relative .= '?'.$parts['query'];
         }
 
         return $relative;

@@ -7,10 +7,15 @@ namespace App\Http\Controllers\Web;
 use App\Domains\Support\Services\AutomationRuleService;
 use App\Http\Controllers\Controller;
 use App\Models\AutomationRule;
+use App\Models\CrmClient;
 use App\Models\Employee;
 use App\Models\User;
 use App\Shared\Enums\AutomationAction;
 use App\Shared\Enums\AutomationTrigger;
+use App\Shared\Enums\SupportTicketChannel;
+use App\Shared\Enums\SupportTicketPriority;
+use App\Shared\Enums\SupportTicketStatus;
+use App\Shared\Enums\TaskPriority;
 use App\Support\PermissionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,10 +37,18 @@ final class AutomationRuleController extends Controller
         $employee = $user->employee;
         \assert($employee instanceof Employee && $employee->company_id !== null);
 
+        $companyId = (int) $employee->company_id;
+
         return view('support.automation.index', [
-            'report' => $this->rules->presentRules((int) $employee->company_id, $request->only(['trigger', 'per_page'])),
+            'report' => $this->rules->presentRules($companyId, $request->only(['trigger', 'per_page'])),
             'triggers' => AutomationTrigger::cases(),
             'actions' => AutomationAction::cases(),
+            'statuses' => SupportTicketStatus::cases(),
+            'priorities' => SupportTicketPriority::cases(),
+            'channels' => SupportTicketChannel::cases(),
+            'taskPriorities' => TaskPriority::cases(),
+            'clients' => CrmClient::query()->where('company_id', $companyId)->orderBy('name')->limit(200)->get(),
+            'employees' => Employee::query()->where('company_id', $companyId)->where('status', 'active')->orderBy('last_name')->get(),
             'canManage' => $this->permissions->check($user, 'automation.manage'),
         ]);
     }

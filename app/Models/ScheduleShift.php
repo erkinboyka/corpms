@@ -13,6 +13,15 @@ class ScheduleShift extends Model
 
     protected $guarded = []; // Octane-safe: строгие fillable добавим по мере BR-проверок
 
+    protected function casts(): array
+    {
+        return [
+            'date' => 'date',
+            'is_night' => 'boolean',
+            'crosses_midnight' => 'boolean',
+        ];
+    }
+
     public function workSchedule(): BelongsTo
     {
         return $this->belongsTo(WorkSchedule::class, 'work_schedule_id');

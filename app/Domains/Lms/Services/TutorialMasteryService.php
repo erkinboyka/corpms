@@ -13,6 +13,7 @@ use App\Models\LmsLessonProgress;
 use App\Models\User;
 use App\Shared\Enums\LmsProgressStatus;
 use App\Support\PermissionService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -143,8 +144,8 @@ class TutorialMasteryService
         ];
     }
 
-    /** @return \Illuminate\Support\Collection<int,int> */
-    private function requiredLessonIds(LmsCourse $course): \Illuminate\Support\Collection
+    /** @return Collection<int,int> */
+    private function requiredLessonIds(LmsCourse $course): Collection
     {
         $required = $course->lessons()->where('is_required', true)->pluck('id');
 

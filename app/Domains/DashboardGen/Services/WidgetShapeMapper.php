@@ -15,9 +15,13 @@ use RuntimeException;
 class WidgetShapeMapper
 {
     public const SHAPE_SERIES_VALUES = 'series_values';
+
     public const SHAPE_SERIES_MATRIX = 'series_matrix';
+
     public const SHAPE_POINTS = 'points';
+
     public const SHAPE_COUNTERS = 'counters';
+
     public const SHAPE_ROWS = 'rows';
 
     public const SHAPES = [
@@ -268,7 +272,7 @@ class WidgetShapeMapper
             return $value;
         }
 
-        if (!is_numeric($value)) {
+        if (! is_numeric($value)) {
             return 0;
         }
 

@@ -20,6 +20,7 @@ use App\Shared\Enums\TaskStatus;
 use App\Shared\Enums\TaskType;
 use App\Support\Concurrency;
 use App\Support\NumberGenerator;
+use App\Support\TenantGuard;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -62,10 +63,15 @@ class TaskService
 
     public function create(Employee $author, array $data): Task
     {
+        if (! empty($data['category_id'])) {
+            TenantGuard::ensureReference('task_categories', (int) $data['category_id'], $author);
+        }
+
         $task = DB::transaction(function () use ($author, $data) {
             $task = Task::create([
                 'parent_id' => $data['parent_id'] ?? null,
                 'company_id' => $author->company_id,
+                'category_id' => ! empty($data['category_id']) ? (int) $data['category_id'] : null,
                 'department_id' => $data['department_id'] ?? $author->department_id,
                 'title' => $data['title'],
                 'description' => $data['description'] ?? null,
@@ -265,6 +271,11 @@ class TaskService
             ['status' => $from->value],
             ['status' => $status->value, 'comment' => $comment]
         );
+
+        // TSK-01: финальный статус снимает ещё не отправленные напоминания.
+        if (in_array($status, [TaskStatus::Completed, TaskStatus::Cancelled], true)) {
+            app(TaskReminderService::class)->cancelForTask($task->fresh(), $actor->user()->first());
+        }
 
         // Если департаментская задача завершена — агрегируем в родителя (§14)
         if ($status === TaskStatus::Completed) {

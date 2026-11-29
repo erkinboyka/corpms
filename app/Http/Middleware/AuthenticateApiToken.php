@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Domains\Integrations\Services\ApiTokenService;
-use App\Models\ApiToken;
 use App\Shared\Enums\EmployeeStatus;
 use App\Support\SettingsService;
 use Closure;

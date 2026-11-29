@@ -248,7 +248,7 @@ class BumiTutorVoiceTest extends TestCase
             ->assertSee('data-relay-parent="http://corpms.local"', false);
 
         self::assertStringContainsString(
-            "frame-ancestors http://corpms.local",
+            'frame-ancestors http://corpms.local',
             (string) $response->headers->get('Content-Security-Policy'),
         );
         self::assertNull($response->headers->get('X-Frame-Options'));

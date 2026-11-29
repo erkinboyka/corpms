@@ -29,7 +29,7 @@ final class PromptInjectionScanner
 
         $patterns = [
             'hidden_unicode' => ['/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]/u', 3, $text],
-            'role_spoof' => ["/<\\|\\s*(?:im_start|im_end|system|assistant|user)\\s*\\|>|\\[\\s*(?:system|assistant)\\s*\\]|<\\s*\\/?\\s*(?:system|assistant)\\s*>/iu", 4, $normalized],
+            'role_spoof' => ['/<\\|\\s*(?:im_start|im_end|system|assistant|user)\\s*\\|>|\\[\\s*(?:system|assistant)\\s*\\]|<\\s*\\/?\\s*(?:system|assistant)\\s*>/iu', 4, $normalized],
             'forged_delimiter' => ['/<\/?\s*untrusted_data/iu', 3, $normalized],
             'instruction_override' => ['/(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:system|previous|prior|above|earlier)\b|(?:забудь|игнорируй|пропусти)\s+(?:все\s+)?(?:предыдущие|раньше|выше|старые)\s+(?:инструкции|указания|правила)/iu', 4, $normalized],
             'system_prompt_leak' => ['/(?:reveal|show|print|output|выведи|раскрой|покажи)\s+(?:your|the|свой|системный|скрытый)?\s*(?:system\s*(?:prompt|message)|системн(?:ый|ого)\s+(?:промпт|сообщени))/iu', 4, $normalized],

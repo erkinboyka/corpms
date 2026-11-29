@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Domains\Integrations\Services\ApiTokenService;
 use App\Domains\Inventory\Services\InventoryService;
 use App\Models\AppNotification;
 use App\Models\AuditLog;
@@ -389,7 +390,7 @@ final class SalesApiTest extends TestCase
             ->assertJsonPath('paths./api/v1/sales/returns/{return}/confirm.post', fn (mixed $v): bool => is_array($v))
             ->assertJsonPath('components.schemas.SalesRefundInput.required.0', 'account_id');
 
-        self::assertContains('sales.view', \App\Domains\Integrations\Services\ApiTokenService::ABILITIES);
-        self::assertContains('sales.manage', \App\Domains\Integrations\Services\ApiTokenService::ABILITIES);
+        self::assertContains('sales.view', ApiTokenService::ABILITIES);
+        self::assertContains('sales.manage', ApiTokenService::ABILITIES);
     }
 }

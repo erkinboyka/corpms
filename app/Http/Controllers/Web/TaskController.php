@@ -12,9 +12,11 @@ use App\Models\Employee;
 use App\Models\Task;
 use App\Models\TaskAssignment;
 use App\Models\TaskAttachment;
+use App\Models\TaskCategory;
 use App\Models\TaskComment;
 use App\Models\TaskTimeLog;
 use App\Shared\Enums\PermissionScope;
+use App\Shared\Enums\TaskRecurrenceFrequency;
 use App\Shared\Enums\TaskStatus;
 use App\Support\EntityPhotoService;
 use App\Support\PermissionService;
@@ -114,8 +116,9 @@ class TaskController extends Controller
             ->first();
 
         $departments = Department::query()->where('company_id', $me->company_id)->orderBy('name')->get();
+        $categories = TaskCategory::query()->where('company_id', $me->company_id)->orderBy('name')->get();
 
-        return view('tasks.mine', compact('assigned', 'written', 'openLogs', 'departments'));
+        return view('tasks.mine', compact('assigned', 'written', 'openLogs', 'departments', 'categories'));
     }
 
     public function overdue(Request $request): View
@@ -159,7 +162,7 @@ class TaskController extends Controller
         }
 
         $task->load([
-            'author', 'department', 'parent', 'children.author',
+            'author', 'department', 'category', 'parent', 'children.author',
             'assignments.employee', 'statusHistory.employee',
             'comments.employee', 'timeLogs.employee', 'results', 'delegations',
         ])->loadCount('attachments');
@@ -174,6 +177,17 @@ class TaskController extends Controller
 
         $canAttach = $this->canAttachToTask($request, $task, $me);
         $attachments = $task->attachments()->with('employee')->orderBy('id')->get();
+
+        // TSK-01: чек-лист, напоминания и повторение доступны автору, исполнителю или менеджеру.
+        $canMutate = $canEditTask
+            || TaskAssignment::query()
+                ->where('task_id', $task->id)
+                ->where('employee_id', $me->id)
+                ->exists();
+        $checklistItems = $task->checklistItems()->orderBy('sort_order')->get();
+        $reminders = $task->reminders()->with('employee')->orderBy('remind_at')->get();
+        $recurrence = $task->recurrence()->first();
+        $frequencies = TaskRecurrenceFrequency::cases();
 
         // учёт времени (п.49 ТЗ): открытый журнал текущего сотрудника, итог и история
         $openLog = $task->timeLogs->first(
@@ -197,6 +211,7 @@ class TaskController extends Controller
 
         return view('tasks.show', compact(
             'task', 'canCreateSubtask', 'assignment', 'statuses', 'canEditTask', 'canAttach', 'attachments',
+            'canMutate', 'checklistItems', 'reminders', 'recurrence', 'frequencies',
             'openLog', 'otherOpenLog', 'totalMinutes', 'historyLogs',
         ));
     }
@@ -220,6 +235,7 @@ class TaskController extends Controller
             'type' => ['required', 'in:task,order,document_task,approval_task,document_prep,document_sign,document_review,service'],
             'priority' => ['required', 'in:low,medium,high,critical'],
             'deadline' => ['nullable', 'date'],
+            'category_id' => ['nullable', 'integer', 'exists:task_categories,id'],
             /* старый формат (одиночный выбор) — совместим со старыми формами и тестами */
             'assignee_type' => ['nullable', 'in:employee,department,multi'],
             'employee_id' => ['nullable', 'exists:employees,id'],

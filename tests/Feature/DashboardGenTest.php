@@ -99,6 +99,7 @@ class DashboardGenTest extends TestCase
         ] as $index => $sql) {
             if ($index === 3) {
                 $this->assertSame('SELECT 1 LIMIT 10', ReadOnlySqlGuard::sanitize($sql, 10));
+
                 continue;
             }
 
@@ -113,7 +114,7 @@ class DashboardGenTest extends TestCase
 
     public function test_parameter_binder_ignores_placeholders_inside_string_literals(): void
     {
-        $result = (new SqlParameterBinder())->apply(
+        $result = (new SqlParameterBinder)->apply(
             "SELECT ':company_id' AS literal, name FROM crm_clients WHERE company_id = :company_id",
             ['company_id' => 7],
             ['company_id' => SqlParameterBinder::TYPE_INT],
@@ -126,7 +127,7 @@ class DashboardGenTest extends TestCase
 
     public function test_shape_mapper_builds_matrix_from_flat_rows(): void
     {
-        $content = (new WidgetShapeMapper())->map(
+        $content = (new WidgetShapeMapper)->map(
             'bar',
             'column',
             WidgetShapeMapper::SHAPE_SERIES_MATRIX,
@@ -451,8 +452,8 @@ class DashboardGenTest extends TestCase
         );
 
         $withComment = "SELECT name AS label, COUNT(*) AS value FROM crm_clients\n"
-            . '-- company_id = :company_id'."\n"
-            . 'GROUP BY name';
+            .'-- company_id = :company_id'."\n"
+            .'GROUP BY name';
         $result = $validator->validate(['queries' => ['main' => $withComment]], 'pie');
         $this->assertFalse($result['ok']);
         $this->assertStringContainsString('company_id', implode(' ', $result['errors']));
@@ -463,7 +464,7 @@ class DashboardGenTest extends TestCase
         $this->assertStringContainsString('company_id', implode(' ', $result['errors']));
 
         $valid = 'SELECT name AS label, COUNT(*) AS value FROM crm_clients '
-            . 'WHERE company_id = :company_id GROUP BY name';
+            .'WHERE company_id = :company_id GROUP BY name';
         $result = $validator->validate(['queries' => ['main' => $valid]], 'pie');
         $this->assertTrue($result['ok'], implode(' ', $result['errors']));
         $this->assertContains('label', $result['columns']);

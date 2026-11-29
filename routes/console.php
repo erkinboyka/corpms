@@ -22,6 +22,14 @@ Schedule::call(function () {
     app(TaskService::class)->markOverdue();
 })->hourly()->name('tasks.mark-overdue');
 
+// TSK-01: напоминания и повторения Tasks запускаются идемпотентно и только in-app.
+Schedule::call(function () {
+    $now = CarbonImmutable::instance(now());
+
+    app(TaskReminderService::class)->sendDue($now);
+    app(TaskRecurrenceService::class)->generateDue($now);
+})->everyFiveMinutes()->name('tasks.reminders-and-recurrence')->withoutOverlapping();
+
 // ТЗ §11 «резервное копирование»: ежедневный снимок БД с ротацией
 Schedule::command('db:backup')->dailyAt('03:30')->name('db.backup')->withoutOverlapping();
 Schedule::command('files:backup')->dailyAt('03:40')->name('files.backup')->withoutOverlapping();

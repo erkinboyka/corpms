@@ -45,7 +45,7 @@ final class ServiceWorkerTest extends TestCase
         // P2-1: фоновая синхронизация только будит открытые страницы.
         self::assertStringContainsString("self.addEventListener('sync'", $script);
         self::assertStringContainsString('MOBILE_ENABLED', $script);
-        self::assertStringContainsString("event.tag !== SYNC_TAG", $script);
+        self::assertStringContainsString('event.tag !== SYNC_TAG', $script);
         self::assertStringContainsString("type: 'corpms:flush-mobile-checkin'", $script);
 
         // Никаких веток для HTML/навигации/данных.

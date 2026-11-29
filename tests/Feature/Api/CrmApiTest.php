@@ -9,7 +9,6 @@ use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CrmActivity;
 use App\Models\CrmClient;
-use App\Models\CrmContact;
 use App\Models\CrmDeal;
 use App\Models\CrmLead;
 use App\Models\Employee;
@@ -20,8 +19,8 @@ use App\Shared\Enums\CrmDealStage;
 use App\Shared\Enums\CrmLeadStatus;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Testing\TestResponse;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** CRM business API: tenant-scoped CRUD, конверсия, воронка, аудит и идемпотентность. */

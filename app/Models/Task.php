@@ -10,6 +10,7 @@ use App\Shared\Enums\TaskType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Task extends Model
@@ -35,6 +36,30 @@ class Task extends Model
     public function parent(): BelongsTo
     {
         return $this->belongsTo(Task::class, 'parent_id');
+    }
+
+    /** @return BelongsTo<TaskCategory, $this> */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(TaskCategory::class, 'category_id');
+    }
+
+    /** @return HasMany<TaskChecklistItem, $this> */
+    public function checklistItems(): HasMany
+    {
+        return $this->hasMany(TaskChecklistItem::class, 'task_id');
+    }
+
+    /** @return HasMany<TaskReminder, $this> */
+    public function reminders(): HasMany
+    {
+        return $this->hasMany(TaskReminder::class, 'task_id');
+    }
+
+    /** @return HasOne<TaskRecurrence, $this> */
+    public function recurrence(): HasOne
+    {
+        return $this->hasOne(TaskRecurrence::class, 'task_id');
     }
 
     public function children(): HasMany

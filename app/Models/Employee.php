@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Shared\Enums\EmployeeStatus;
+use App\Shared\Enums\EmploymentType;
 use App\Support\PermissionService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -40,6 +41,7 @@ class Employee extends Model
     {
         return [
             'status' => EmployeeStatus::class,
+            'employment_type' => EmploymentType::class,
             'hired_at' => 'date',
             'fired_at' => 'date',
             'birth_date' => 'date',
@@ -134,6 +136,11 @@ class Employee extends Model
     public function scheduleAssignments(): HasMany
     {
         return $this->hasMany(ScheduleAssignment::class, 'employee_id');
+    }
+
+    public function history(): HasMany
+    {
+        return $this->hasMany(EmployeeHistory::class, 'employee_id')->orderByDesc('effective_from')->orderByDesc('id');
     }
 
     public function employeeSalaries(): HasMany

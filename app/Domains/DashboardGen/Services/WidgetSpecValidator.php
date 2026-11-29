@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Domains\DashboardGen\Services;
 
-use RuntimeException;
 use Throwable;
 
 /**
@@ -20,8 +19,7 @@ class WidgetSpecValidator
         private array $schema = [],
         /** @var list<string> */
         private array $allowedTables = [],
-    ) {
-    }
+    ) {}
 
     /** @return list<string> */
     public static function requiredColumns(string $family, ?string $type = null): array
@@ -87,7 +85,7 @@ class WidgetSpecValidator
                 return $this->fail($e->getMessage());
             }
 
-            if (!($probe['ok'] ?? false)) {
+            if (! ($probe['ok'] ?? false)) {
                 $error = self::cleanDatabaseError((string) $probe['error']);
 
                 return $this->fail(
@@ -112,7 +110,7 @@ class WidgetSpecValidator
         if ($missing !== []) {
             return $this->fail(sprintf(
                 'Запрос вернул колонки [%s], а виджету «%s» нужны [%s]. Не хватает: %s. '
-                . 'Задайте имена через AS — например SELECT country AS %s.',
+                .'Задайте имена через AS — например SELECT country AS %s.',
                 implode(', ', $columns),
                 $family,
                 implode(', ', $required),
@@ -155,7 +153,7 @@ class WidgetSpecValidator
                     return "Запрещён доступ к системной таблице «{$table}».";
                 }
 
-                if (!isset($allowed[$table])) {
+                if (! isset($allowed[$table])) {
                     return "Таблица «{$table}» не входит в белый список BI-генератора.";
                 }
             }
@@ -175,7 +173,7 @@ class WidgetSpecValidator
         }
 
         foreach ($this->schema as $table => $columns) {
-            if (!array_key_exists('company_id', $columns)) {
+            if (! array_key_exists('company_id', $columns)) {
                 continue;
             }
 
@@ -189,7 +187,7 @@ class WidgetSpecValidator
             $tenantPredicate = '/(?<![A-Za-z0-9_])[`"\[]?company_id[`"\]]?\s*=\s*:company_id\b/i';
             if (preg_match($tenantPredicate, $sql) !== 1) {
                 return "Таблица «{$table}» содержит company_id, но запрос её не фильтрует. "
-                    . 'Добавь условие WHERE company_id = :company_id (значение подставит платформа).';
+                    .'Добавь условие WHERE company_id = :company_id (значение подставит платформа).';
             }
         }
 
@@ -205,7 +203,7 @@ class WidgetSpecValidator
             return trim($queries) === '' ? [] : ['main' => trim($queries)];
         }
 
-        if (!is_array($queries)) {
+        if (! is_array($queries)) {
             return [];
         }
 

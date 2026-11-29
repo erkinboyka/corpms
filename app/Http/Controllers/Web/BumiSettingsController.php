@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Ai\Jobs\ProcessBumiChannelMessage;
+use App\Domains\Ai\Services\AiProviderService;
 use App\Domains\Ai\Services\BumiAgentService;
 use App\Domains\Ai\Services\BumiAutoReplyService;
 use App\Domains\Ai\Services\BumiKnowledgeService;
-use App\Domains\Ai\Services\AiProviderService;
 use App\Domains\Audit\Services\AuditService;
 use App\Http\Controllers\Controller;
 use App\Models\BumiAgent;
@@ -19,13 +19,13 @@ use App\Models\BumiKnowledgeItem;
 use App\Models\Employee;
 use App\Models\User;
 use App\Shared\Enums\BumiChannelType;
-use App\Shared\Enums\BumiMessageDirection;
 use App\Support\PermissionService;
 use App\Support\SettingsService;
 use App\Support\TenantGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -867,7 +867,7 @@ class BumiSettingsController extends Controller
     }
 
     /** @param  iterable<BumiChannel>  $channels */
-    protected function orderedChannels(iterable $channels): \Illuminate\Support\Collection
+    protected function orderedChannels(iterable $channels): Collection
     {
         return collect($channels)
             ->sortBy(static fn (BumiChannel $channel): int => (int) array_search($channel->type->value, self::CHANNEL_ORDER, true))

@@ -27,7 +27,7 @@ final class ScheduleTest extends TestCase
         return $out;
     }
 
-    public function test_schedule_contains_exactly_fifteen_named_jobs(): void
+    public function test_schedule_contains_exactly_sixteen_named_jobs(): void
     {
         $events = $this->events();
 
@@ -35,6 +35,7 @@ final class ScheduleTest extends TestCase
             'attendance.detect-missing-checkout',
             'support.sla-mark-breached',
             'tasks.mark-overdue',
+            'tasks.reminders-and-recurrence',
             'db.backup',
             'files.backup',
             'ops.health',
@@ -58,6 +59,7 @@ final class ScheduleTest extends TestCase
             'attendance.detect-missing-checkout' => '30 8 * * *',
             'support.sla-mark-breached' => '0 * * * *',
             'tasks.mark-overdue' => '0 * * * *',
+            'tasks.reminders-and-recurrence' => '*/5 * * * *',
             'db.backup' => '30 3 * * *',
             'files.backup' => '40 3 * * *',
             'ops.health' => '*/15 * * * *',
@@ -91,6 +93,7 @@ final class ScheduleTest extends TestCase
             'ops.worker-selfcheck',
             'ops.queue-watchdog',
             'ops.queue-health',
+            'tasks.reminders-and-recurrence',
         ] as $name) {
             self::assertTrue((bool) $property->getValue($events[$name]), $name.' должен быть без пересечений');
         }

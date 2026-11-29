@@ -13,9 +13,7 @@ namespace App\Domains\DashboardGen\Services;
  */
 class DashboardPlanAi
 {
-    public function __construct(private AiClient $ai)
-    {
-    }
+    public function __construct(private AiClient $ai) {}
 
     /**
      * @param  array<string, mixed>  $schema
@@ -23,7 +21,7 @@ class DashboardPlanAi
      */
     public function plan(string $instruction, array $schema, string $catalogJson): array
     {
-        $tables = (new SchemaInspector())->describe($schema);
+        $tables = (new SchemaInspector)->describe($schema);
 
         $prompt = <<<TEXT
 
@@ -130,7 +128,7 @@ TEXT;
 
         $plan = $answer['json'];
 
-        if (!is_array($plan) || !is_array($plan['widgets'] ?? null) || $plan['widgets'] === []) {
+        if (! is_array($plan) || ! is_array($plan['widgets'] ?? null) || $plan['widgets'] === []) {
             return [
                 'ok' => false,
                 'plan' => null,

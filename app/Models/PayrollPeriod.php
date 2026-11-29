@@ -44,6 +44,12 @@ class PayrollPeriod extends Model
         return $this->hasMany(PayrollLine::class, 'period_id');
     }
 
+    /** REG-01: ставки/суммы налогов как данные документа. */
+    public function taxData(): HasMany
+    {
+        return $this->hasMany(PayrollTaxData::class, 'period_id');
+    }
+
     public function calculatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'calculated_by');

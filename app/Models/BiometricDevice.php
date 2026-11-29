@@ -40,4 +40,9 @@ class BiometricDevice extends Model
     {
         return $this->hasMany(BiometricEnrollment::class, 'device_id');
     }
+
+    public function acceptances(): HasMany
+    {
+        return $this->hasMany(TerminalAcceptance::class, 'device_id')->orderByDesc('id');
+    }
 }

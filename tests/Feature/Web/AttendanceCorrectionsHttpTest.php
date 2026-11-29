@@ -13,6 +13,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Shared\Enums\CorrectionStatus;
+use Carbon\Carbon;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -153,20 +154,23 @@ class AttendanceCorrectionsHttpTest extends TestCase
 
     public function test_approve_updates_timesheet_and_recomputes(): void
     {
-        // сотрудник отмечен приходом в 10:05 (опоздание раньше), уход забыт
+        // Тест привязан к рабочему дню: в выходной календарь обнуляет опоздание.
+        $day = today()->next(Carbon::MONDAY)->toDateString();
+
+        // сотрудник отмечен приходом в 09:20 (опоздание раньше), уход забыт
         $record = AttendanceRecord::create([
             'employee_id' => $this->worker->id,
-            'date' => today()->toDateString(),
-            'clock_in_at' => today()->toDateString().' 09:20',
+            'date' => $day,
+            'clock_in_at' => $day.' 09:20',
             'clock_out_at' => null,
             'late_minutes' => 20,
         ]);
 
         $this->post('/attendance/corrections', [
             'employee_id' => $this->worker->id,
-            'date' => today()->toDateString(),
+            'date' => $day,
             'field' => 'clock_out_at',
-            'new_value' => today()->toDateString().' 18:00',
+            'new_value' => $day.' 18:00',
             'reason' => 'Уход не записался',
         ])->assertRedirect();
 

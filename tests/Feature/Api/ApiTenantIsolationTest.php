@@ -9,11 +9,12 @@ use App\Models\Employee;
 use App\Models\EmployeeRole;
 use App\Models\PayrollPeriod;
 use App\Models\Role;
-use App\Models\SalaryComponent;
 use App\Models\User;
+use App\Models\WebhookSubscription;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** P2-2a: межтенантная изоляция публичного API по сотрудникам и зарплате. */
@@ -58,7 +59,7 @@ final class ApiTenantIsolationTest extends TestCase
     }
 
     /** @param array<string, string> $extra */
-    private function getJsonWithToken(string $url, array $extra = []): \Illuminate\Testing\TestResponse
+    private function getJsonWithToken(string $url, array $extra = []): TestResponse
     {
         return $this->getJson($url, array_merge([
             'Authorization' => 'Bearer '.$this->token,
@@ -118,7 +119,7 @@ final class ApiTenantIsolationTest extends TestCase
             'abilities' => ['integrations.manage'],
         ], ['Idempotency-Key' => 'wh-manage-'.Str::random(12)])->assertCreated()->json('token');
 
-        $foreignSubscription = \App\Models\WebhookSubscription::query()->create([
+        $foreignSubscription = WebhookSubscription::query()->create([
             'company_id' => $this->foreign->id,
             'name' => 'foreign',
             'url' => 'https://hooks.example.com/foreign',

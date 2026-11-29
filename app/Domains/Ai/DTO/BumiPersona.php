@@ -19,8 +19,7 @@ final class BumiPersona
         public readonly BumiMood $mood,
         public readonly string $line,
         public readonly string $reason,
-    ) {
-    }
+    ) {}
 
     public static function make(BumiMood $mood, string $reason, string $line): self
     {

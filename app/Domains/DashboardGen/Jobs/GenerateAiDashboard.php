@@ -7,9 +7,11 @@ namespace App\Domains\DashboardGen\Jobs;
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\DashboardGen\Services\AiClient;
 use App\Domains\DashboardGen\Services\DashboardGenerator;
+use App\Domains\DashboardGen\Services\DashboardPlanAi;
 use App\Domains\DashboardGen\Services\SchemaInspector;
 use App\Domains\DashboardGen\Services\WidgetCatalog;
 use App\Models\BiDashboard;
+use App\Models\User;
 use App\Support\SettingsService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -17,6 +19,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -64,14 +67,14 @@ final class GenerateAiDashboard implements ShouldQueue
         try {
             $generator = new DashboardGenerator(
                 app(AiClient::class),
-                app(\App\Domains\DashboardGen\Services\DashboardPlanAi::class),
+                app(DashboardPlanAi::class),
                 app(WidgetCatalog::class),
                 app(SchemaInspector::class),
             );
 
             $generator->generate($dashboard, $this->instruction, $this->companyId);
 
-            $user = \App\Models\User::query()->find($this->userId);
+            $user = User::query()->find($this->userId);
 
             if ($user !== null) {
                 app(AuditService::class)->log($user, 'bi.dashboard_generated', 'bi_dashboard', $dashboard->id, null, [
@@ -88,7 +91,7 @@ final class GenerateAiDashboard implements ShouldQueue
 
             $dashboard->update([
                 'status' => 'error',
-                'last_error' => \Illuminate\Support\Str::limit($e->getMessage(), 1000, ''),
+                'last_error' => Str::limit($e->getMessage(), 1000, ''),
             ]);
 
             throw $e;

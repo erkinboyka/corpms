@@ -38,7 +38,7 @@ class SchemaInspector
         $schema = [];
 
         foreach ($tables as $table) {
-            if (!is_string($table) || !in_array($table, $existing, true)) {
+            if (! is_string($table) || ! in_array($table, $existing, true)) {
                 continue;
             }
 
@@ -84,7 +84,7 @@ class SchemaInspector
             foreach ($columns as $name => $meta) {
                 $line = "{$name} ({$meta['type']})";
 
-                if (!empty($meta['samples'])) {
+                if (! empty($meta['samples'])) {
                     $line .= ' — значения: '.implode(', ', array_map(
                         fn (string $value): string => '«'.$value.'»',
                         $meta['samples']

@@ -63,6 +63,11 @@
             {{ __('Роли') }} <span class="badge bg-secondary-lt ms-1">{{ $employee->roles->count() }}</span>
         </button>
     </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="tab-history-btn" data-bs-toggle="tab" data-bs-target="#tab-history" type="button" role="tab" aria-controls="tab-history" aria-selected="false">
+            {{ __('История') }} <span class="badge bg-secondary-lt ms-1">{{ $employee->history->count() }}</span>
+        </button>
+    </li>
 </ul>
 
 <div class="tab-content mt-3">
@@ -89,6 +94,14 @@
                             <div class="min-w-0">
                                 <div class="crm-fact__label">{{ __('Статус') }}</div>
                                 <div class="crm-fact__value">{{ $crm_label('employee_status', $employee->status->value) }}</div>
+                            </div>
+                        </div>
+
+                        <div class="crm-fact">
+                            <span class="crm-fact__icon" style="background: rgba(11, 155, 114, .14); color: var(--crm-success);"><i class="ti ti-contract"></i></span>
+                            <div class="min-w-0">
+                                <div class="crm-fact__label">{{ __('Тип занятости') }}</div>
+                                <div class="crm-fact__value">{{ $crm_label('employment_type', $employee->employment_type?->value ?? 'full_time') }}</div>
                             </div>
                         </div>
 
@@ -247,7 +260,7 @@
 
                         <div class="crm-form__section">
                             <h3>{{ __('Трудоустройство') }}</h3>
-                            <div class="crm-form__desc">{{ __('Табельный номер, подразделение, должность, график и статус') }}</div>
+                            <div class="crm-form__desc">{{ __('Табельный номер, тип занятости, подразделение, должность, график и статус') }}</div>
                             <div class="crm-form__row crm-form__row--3">
                                 <div class="crm-form__field">
                                     <label class="form-label" for="ep-no">{{ __('Табельный №') }}<span class="req">*</span></label>
@@ -263,6 +276,14 @@
                                     </select>
                                     <label class="form-label mt-2" for="ep-fired-at">{{ __('Дата увольнения') }}</label>
                                     <input id="ep-fired-at" class="form-control" type="date" name="fired_at" value="{{ old('fired_at', $employee->fired_at?->format('Y-m-d')) }}" max="{{ today()->format('Y-m-d') }}">
+                                </div>
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ep-employment">{{ __('Тип занятости') }}</label>
+                                    <select id="ep-employment" name="employment_type" class="form-select">
+                                        @foreach (['full_time', 'part_time', 'contract', 'intern'] as $type)
+                                            <option value="{{ $type }}" @selected(($employee->employment_type?->value ?? 'full_time') === $type)>{{ $crm_label('employment_type', $type) }}</option>
+                                        @endforeach
+                                    </select>
                                 </div>
                                 <div class="crm-form__field">
                                     <label class="form-label" for="ep-schedule">{{ __('График работы') }}</label>
@@ -290,6 +311,24 @@
                                             <option value="{{ $position->id }}" @selected($employee->position_id === $position->id)>{{ $position->name }}</option>
                                         @endforeach
                                     </select>
+                                </div>
+                            </div>
+                            <div class="crm-form__row crm-form__row--3 mt-3">
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ep-effective">{{ __('Дата изменения') }}</label>
+                                    <input type="date" id="ep-effective" name="effective_from" class="form-control" value="{{ old('effective_from') }}">
+                                </div>
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ep-order">{{ __('№ приказа') }}</label>
+                                    <input type="text" id="ep-order" name="order_no" class="form-control" maxlength="64" value="{{ old('order_no') }}">
+                                </div>
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ep-event">{{ __('Ключ события (для повтора)') }}</label>
+                                    <input type="text" id="ep-event" name="event_id" class="form-control" maxlength="64" value="{{ old('event_id') }}">
+                                </div>
+                                <div class="crm-form__field">
+                                    <label class="form-label" for="ep-reason">{{ __('Причина') }}</label>
+                                    <input type="text" id="ep-reason" name="reason" class="form-control" maxlength="500" value="{{ old('reason') }}">
                                 </div>
                             </div>
                         </div>
@@ -392,6 +431,44 @@
                         @endforelse
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ===== Вкладка: кадровая история ===== --}}
+    <div class="tab-pane fade" id="tab-history" role="tabpanel" aria-labelledby="tab-history-btn">
+        <div class="crm-form__section">
+            <h3>{{ __('Кадровая история') }}</h3>
+            <div class="crm-form__desc">{{ __('Приём, переводы, смена статуса и типа занятости. Записи неизменяемы') }}</div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table crm-thead-sticky">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Дата') }}</th>
+                            <th>{{ __('Событие') }}</th>
+                            <th>{{ __('Было') }}</th>
+                            <th>{{ __('Стало') }}</th>
+                            <th>{{ __('Приказ') }}</th>
+                            <th>{{ __('Причина') }}</th>
+                            <th>{{ __('Кто внёс') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($employee->history as $entry)
+                            <tr>
+                                <td class="text-secondary">{{ $entry->effective_from?->format('d.m.Y') }}</td>
+                                <td><span class="crm-chip crm-chip--grey">{{ $crm_label('employee_history_event', $entry->event_type?->value) }}</span></td>
+                                <td class="text-secondary small">{{ $entry->from_state ? implode(', ', array_map(fn ($key, $value) => $key.': '.$value, array_keys($entry->from_state), $entry->from_state)) : '—' }}</td>
+                                <td class="small">{{ $entry->to_state ? implode(', ', array_map(fn ($key, $value) => $key.': '.$value, array_keys($entry->to_state), $entry->to_state)) : '—' }}</td>
+                                <td class="text-secondary">{{ $entry->order_no ?? '—' }}</td>
+                                <td class="text-secondary">{{ $entry->reason ?? '—' }}</td>
+                                <td class="text-secondary">{{ $entry->actor ? trim($entry->actor->last_name.' '.$entry->actor->first_name) : '—' }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="7">@include('partials.empty-state', ['icon' => 'history', 'title' => __('Истории пока нет'), 'text' => __('Записи появятся после приёма и кадровых изменений.')])</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>

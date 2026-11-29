@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Queue;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -37,7 +38,7 @@ final class WorkerHeartbeat
             return ['fresh' => false, 'at' => null, 'age_seconds' => null, 'version' => null];
         }
 
-        $at = \Illuminate\Support\Carbon::parse((string) $state['at']);
+        $at = Carbon::parse((string) $state['at']);
         $age = (int) $at->diffInSeconds(now());
         $ttl = max(1, (int) config('worker.heartbeat_ttl_minutes', 10)) * 60;
 

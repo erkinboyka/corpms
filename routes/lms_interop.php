@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 if (! class_exists('LmsInteropLrsBearerGuard')) {
     class LmsInteropLrsBearerGuard
     {
-        public function handle(Request $request, \Closure $next): Response
+        public function handle(Request $request, Closure $next): Response
         {
             $secret = (string) config('lms.lrs.secret', '');
             abort_unless($secret !== '', 503, __('LRS секрет не настроен'));

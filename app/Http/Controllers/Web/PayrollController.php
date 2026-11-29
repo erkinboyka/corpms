@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Integrations\Services\PayrollExportService;
 use App\Domains\Payroll\Services\PayrollCalculationService;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
@@ -17,7 +18,6 @@ use App\Shared\Enums\PayrollCalculation;
 use App\Shared\Enums\PayrollComponentKind;
 use App\Shared\Enums\PayrollPeriodStatus;
 use App\Shared\Enums\PermissionScope;
-use App\Support\EnumLabels;
 use App\Support\PermissionService;
 use App\Support\SingleFlightLock;
 use App\Support\TenantGuard;
@@ -205,6 +205,17 @@ class PayrollController extends Controller
             ],
             'canManage' => $this->permissions->check($request->user(), 'payroll.manage'),
             'canApprove' => $this->permissions->check($request->user(), 'payroll.approve'),
+            'taxEmployees' => Employee::query()
+                ->where('company_id', $me->company_id)
+                ->orderBy('last_name')
+                ->get(['id', 'employee_no', 'first_name', 'last_name']),
+            'taxComponents' => SalaryComponent::query()
+                ->where('company_id', $me->company_id)
+                ->where('kind', PayrollComponentKind::Deduction->value)
+                ->where('calculation', PayrollCalculation::Manual->value)
+                ->orderBy('code')
+                ->get(['id', 'code', 'name']),
+            'taxData' => $period->taxData()->with(['employee', 'component'])->get(),
         ]);
     }
 
@@ -286,6 +297,51 @@ class PayrollController extends Controller
         return back()->with('status', __('Выплата зафиксирована'));
     }
 
+    /**
+     * REG-01: ставка и сумма налога — данные документа, а не авто-расчёт.
+     * Сумма сохраняется введённой, ставка только справочная.
+     */
+    public function storeTaxData(Request $request, PayrollPeriod $period): RedirectResponse
+    {
+        $me = $request->user()->employee;
+        \assert($me !== null);
+        TenantGuard::ensure($period, $me);
+
+        $validated = $request->validate([
+            'employee_id' => ['required', 'integer', Rule::exists('employees', 'id')
+                ->where('company_id', $me->company_id)],
+            'component_id' => ['required', 'integer', Rule::exists('salary_components', 'id')
+                ->where('company_id', $me->company_id)
+                ->where('kind', PayrollComponentKind::Deduction->value)
+                ->where('calculation', PayrollCalculation::Manual->value)],
+            'rate' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'amount' => ['required', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $old = [
+            'status' => $period->status->value,
+            'net' => $period->net_amount,
+        ];
+
+        try {
+            $record = $this->payroll->saveTaxData($period, $validated, $request->user());
+        } catch (LogicException $e) {
+            return back()->withErrors(['field' => $e->getMessage()])->withInput();
+        }
+
+        $this->audit->log($request->user(), 'payroll.tax_data.saved', 'payroll_tax_data', $record->id, $old, [
+            'employee_id' => $record->employee_id,
+            'component_id' => $record->component_id,
+            'rate' => $record->rate,
+            'amount' => $record->amount,
+            'status' => $period->refresh()->status->value,
+            'net' => $period->net_amount,
+        ]);
+
+        return back()->with('status', __('Налоговые данные сохранены как данные документа; сумма не пересчитывалась из ставки'));
+    }
+
     /** Экспорт ведомости CSV (UTF-8 BOM, разделитель «;» — как в табеле). */
     public function export(Request $request, PayrollPeriod $period): StreamedResponse
     {
@@ -294,7 +350,7 @@ class PayrollController extends Controller
 
         // P2-2a: формат и scope экспорта живут в доменном сервисе, общая точка
         // используется и web-контроллером, и публичным API.
-        $csv = app(\App\Domains\Integrations\Services\PayrollExportService::class)
+        $csv = app(PayrollExportService::class)
             ->csv($period, $request->user(), $me);
 
         $this->audit->log($request->user(), 'payroll.exported', 'payroll_period', $period->id, null, [

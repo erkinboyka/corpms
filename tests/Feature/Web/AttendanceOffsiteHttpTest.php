@@ -10,7 +10,6 @@ use App\Models\AttendanceStatusHistory;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\EmployeeRole;
-use App\Models\FaceVerificationLog;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkSchedule;

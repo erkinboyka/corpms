@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Ai\Services;
 
 use App\Domains\Ai\DTO\BumiBriefing;
+use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\User;
 use App\Shared\Enums\BumiMood;
@@ -23,7 +24,7 @@ class BumiBriefingService
     public function __construct(protected PermissionService $permissions) {}
 
     /**
-     * @param  array<string, mixed>  $data данные views dashboard
+     * @param  array<string, mixed>  $data  данные views dashboard
      */
     public function build(Employee $employee, array $data): BumiBriefing
     {
@@ -114,7 +115,7 @@ class BumiBriefingService
                 0.85, ['label' => __('Решить заявку'), 'url' => $leavesUrl]);
         }
 
-        /** @var \App\Models\AttendanceRecord|null $today */
+        /** @var AttendanceRecord|null $today */
         $today = $data['todayRecord'] ?? null;
         $attendanceRoute = $allowed('attendance.view') ? 'attendance.index' : 'schedules.mine';
         $attendanceUrl = route($attendanceRoute, [], false);
@@ -242,6 +243,7 @@ class BumiBriefingService
         }
 
         $delta = number_format(abs($difference), 1, ',', ' ');
+
         return $difference > 0
             ? __('на :delta больше среднего за :days дн. (было :baseline)', [
                 'delta' => $delta, 'days' => $comparisonDays, 'baseline' => $baseline,

@@ -53,6 +53,9 @@
         "ai-eval": [
             "@php artisan bumi:ai-eval --mode=fixture"
         ],
+        "rag-eval": [
+            "@php artisan rag:evaluate --mode=fixture"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

@@ -34,7 +34,7 @@ class WidgetQueryRunner
         private ?int $companyId = null,
     ) {
         $this->connection ??= DB::connection();
-        $this->binder = new SqlParameterBinder();
+        $this->binder = new SqlParameterBinder;
     }
 
     /**
@@ -45,7 +45,7 @@ class WidgetQueryRunner
     {
         $shape = $spec['shape'] ?? null;
 
-        if (!in_array($shape, WidgetShapeMapper::SHAPES, true)) {
+        if (! in_array($shape, WidgetShapeMapper::SHAPES, true)) {
             return ['ok' => false, 'error' => 'Неизвестная форма данных: '.json_encode($shape)];
         }
 
@@ -79,7 +79,7 @@ class WidgetQueryRunner
         }
 
         try {
-            $data = (new WidgetShapeMapper())->map(
+            $data = (new WidgetShapeMapper)->map(
                 family: $family,
                 type: $type,
                 shape: $shape,
@@ -142,7 +142,7 @@ class WidgetQueryRunner
             return ['main' => trim($queries)];
         }
 
-        if (!is_array($queries)) {
+        if (! is_array($queries)) {
             return [];
         }
 
@@ -189,7 +189,7 @@ class WidgetQueryRunner
         $values['company_id'] = $this->companyId;
 
         foreach ($this->placeholderNames($sql) as $name) {
-            if (!array_key_exists($name, $values)) {
+            if (! array_key_exists($name, $values)) {
                 throw new RuntimeException("Неизвестный плейсхолдер :{$name}. Проверьте спецификацию запроса.");
             }
         }
@@ -215,7 +215,7 @@ class WidgetQueryRunner
 
         $hasOwnLimit = preg_match('/\blimit\s+\d+/i', $sql) === 1;
 
-        if (!$hasOwnLimit) {
+        if (! $hasOwnLimit) {
             $sql .= ' LIMIT '.(self::MAX_FETCH_ROWS + 1);
         }
 
@@ -260,7 +260,7 @@ class WidgetQueryRunner
      */
     private function validateMappedContent(string $family, ?string $type, mixed $data): ?string
     {
-        if (!is_array($data)) {
+        if (! is_array($data)) {
             return 'Результат виджета имеет неверный формат.';
         }
 
@@ -283,15 +283,16 @@ class WidgetQueryRunner
     /** @param array<string,mixed> $data */
     private function validateTableContent(array $data): ?string
     {
-        if (!is_array($data['headers'] ?? null) || !is_array($data['rows'] ?? null)) {
+        if (! is_array($data['headers'] ?? null) || ! is_array($data['rows'] ?? null)) {
             return 'Таблица должна содержать headers и rows.';
         }
         $h = count($data['headers']);
         foreach ($data['rows'] as $i => $row) {
-            if (!is_array($row) || count($row) !== $h) {
+            if (! is_array($row) || count($row) !== $h) {
                 return "Строка таблицы {$i} не соответствует числу колонок.";
             }
         }
+
         return null;
     }
 
@@ -299,15 +300,18 @@ class WidgetQueryRunner
     private function validateCountersContent(array $data, bool $needPercent): ?string
     {
         $counters = $data['counters'] ?? null;
-        if (!is_array($counters)) return 'Счётчики должны содержать counters[].';
+        if (! is_array($counters)) {
+            return 'Счётчики должны содержать counters[].';
+        }
         foreach ($counters as $i => $c) {
-            if (!is_array($c) || !array_key_exists('name', $c) || !is_numeric($c['value'] ?? null)) {
+            if (! is_array($c) || ! array_key_exists('name', $c) || ! is_numeric($c['value'] ?? null)) {
                 return "Счётчик {$i} должен содержать name и числовой value.";
             }
-            if ($needPercent && !is_numeric($c['percent'] ?? null)) {
+            if ($needPercent && ! is_numeric($c['percent'] ?? null)) {
                 return "Счётчик {$i} должен содержать числовой percent.";
             }
         }
+
         return null;
     }
 
@@ -316,11 +320,18 @@ class WidgetQueryRunner
     {
         $s = $data['series'] ?? null;
         $l = $data['labels'] ?? null;
-        if (!is_array($s) || !is_array($l)) return 'Виджет должен содержать series[] и labels[].';
-        if (count($s) !== count($l)) return 'Количество series и labels должно совпадать.';
-        foreach ($s as $v) {
-            if (!is_numeric($v)) return 'Значения series должны быть числами.';
+        if (! is_array($s) || ! is_array($l)) {
+            return 'Виджет должен содержать series[] и labels[].';
         }
+        if (count($s) !== count($l)) {
+            return 'Количество series и labels должно совпадать.';
+        }
+        foreach ($s as $v) {
+            if (! is_numeric($v)) {
+                return 'Значения series должны быть числами.';
+            }
+        }
+
         return null;
     }
 
@@ -328,16 +339,16 @@ class WidgetQueryRunner
     private function validateTreemapContent(array $data): ?string
     {
         $series = $data['series'] ?? null;
-        if (!is_array($series)) {
+        if (! is_array($series)) {
             return 'Treemap должен содержать series[].';
         }
 
         foreach ($series as $i => $item) {
-            if (!is_array($item) || !is_array($item['data'] ?? null)) {
+            if (! is_array($item) || ! is_array($item['data'] ?? null)) {
                 return "Серия {$i} должна содержать data[].";
             }
             foreach ($item['data'] as $point) {
-                if (!is_array($point) || !is_numeric($point['y'] ?? null)) {
+                if (! is_array($point) || ! is_numeric($point['y'] ?? null)) {
                     return "Точка {$i} должна содержать числовое y.";
                 }
             }
@@ -350,16 +361,16 @@ class WidgetQueryRunner
     private function validateHeatmapContent(array $data): ?string
     {
         $series = $data['series'] ?? null;
-        if (!is_array($series)) {
+        if (! is_array($series)) {
             return 'Heatmap должен содержать series[].';
         }
 
         foreach ($series as $i => $item) {
-            if (!is_array($item) || !is_array($item['data'] ?? null)) {
+            if (! is_array($item) || ! is_array($item['data'] ?? null)) {
                 return "Серия {$i} должна содержать data[].";
             }
             foreach ($item['data'] as $point) {
-                if (!is_array($point) || !is_numeric($point['y'] ?? null)) {
+                if (! is_array($point) || ! is_numeric($point['y'] ?? null)) {
                     return "Ячейка {$i} должна содержать числовое y.";
                 }
             }
@@ -373,14 +384,23 @@ class WidgetQueryRunner
     {
         $series = $data['series'] ?? null;
         $cats = $data['categories'] ?? $data['labels'] ?? $data['x_categories'] ?? null;
-        if (!is_array($series) || !is_array($cats)) return 'Виджет должен содержать series[] и categories[].';
+        if (! is_array($series) || ! is_array($cats)) {
+            return 'Виджет должен содержать series[] и categories[].';
+        }
         foreach ($series as $i => $s) {
-            if (!is_array($s) || !is_array($s['data'] ?? null)) return "Серия {$i} должна содержать data[].";
-            if (count($s['data']) !== count($cats)) return "Серия {$i} не совпадает с числом категорий.";
+            if (! is_array($s) || ! is_array($s['data'] ?? null)) {
+                return "Серия {$i} должна содержать data[].";
+            }
+            if (count($s['data']) !== count($cats)) {
+                return "Серия {$i} не совпадает с числом категорий.";
+            }
             foreach ($s['data'] as $v) {
-                if (!is_numeric($v)) return "Серия {$i} содержит нечисловое значение.";
+                if (! is_numeric($v)) {
+                    return "Серия {$i} содержит нечисловое значение.";
+                }
             }
         }
+
         return null;
     }
 
@@ -388,17 +408,26 @@ class WidgetQueryRunner
     private function validatePointsContent(array $data, bool $bubble): ?string
     {
         $series = $data['series'] ?? null;
-        if (!is_array($series)) return 'Scatter должен содержать series[].';
+        if (! is_array($series)) {
+            return 'Scatter должен содержать series[].';
+        }
         $need = $bubble ? 3 : 2;
         foreach ($series as $i => $s) {
-            if (!is_array($s) || !is_array($s['data'] ?? null)) return "Серия {$i} должна содержать data[].";
+            if (! is_array($s) || ! is_array($s['data'] ?? null)) {
+                return "Серия {$i} должна содержать data[].";
+            }
             foreach ($s['data'] as $j => $p) {
-                if (!is_array($p) || count($p) < $need) return "Точка {$i}/{$j} имеет неверный формат.";
+                if (! is_array($p) || count($p) < $need) {
+                    return "Точка {$i}/{$j} имеет неверный формат.";
+                }
                 for ($k = 0; $k < $need; $k++) {
-                    if (!is_numeric($p[$k] ?? null)) return "Точка {$i}/{$j} содержит нечисловое значение.";
+                    if (! is_numeric($p[$k] ?? null)) {
+                        return "Точка {$i}/{$j} содержит нечисловое значение.";
+                    }
                 }
             }
         }
+
         return null;
     }
 

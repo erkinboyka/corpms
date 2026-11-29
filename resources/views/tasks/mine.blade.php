@@ -150,6 +150,15 @@
                         </div>
                     </div>
                     <div class="crm-form__field">
+                        <label class="form-label" for="nt-category">{{ __('Категория') }}</label>
+                        <select id="nt-category" name="category_id" class="form-select">
+                            <option value="">{{ __('без категории') }}</option>
+                            @foreach ($categories as $category)
+                                <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>{{ $category->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
                         <label class="form-label" for="nt-employees">{{ __('Исполнители — сотрудники') }}</label>
                         <select id="nt-employees" name="employee_ids[]" class="form-select" multiple
                                 aria-describedby="nt-emp-hint" data-placeholder="{{ __("поиск и выбор…") }}">

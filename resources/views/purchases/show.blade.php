@@ -69,31 +69,32 @@
     </div>
 </div>
 
-@if ($obligation)
+@if ($invoice)
+@php $invoiceCurrency = config('corpms.sales.currency', 'TJS'); @endphp
 <div class="card">
     <div class="card-header">
-        <div class="card-title">{{ __('Финансовое обязательство') }} {{ $obligation->number }}</div>
-        <span class="crm-chip {{ $obligation->status->value === 'paid' ? 'crm-chip--green' : ($obligation->status->isPayable() ? '' : 'crm-chip--red') }}">
-            {{ $crm_label('purchase_obligation_status', $obligation->status->value) }}
+        <div class="card-title">{{ __('Счёт поставщика') }} {{ $invoice->number }}</div>
+        <span class="crm-chip {{ $invoice->status->value === 'paid' ? 'crm-chip--green' : ($invoice->status->isPayable() ? '' : 'crm-chip--red') }}">
+            {{ $crm_label('fin_invoice_status', $invoice->status->value) }}
         </span>
     </div>
     <div class="card-body">
         <div class="row g-3">
             <div class="col-md-3">
                 <div class="crm-metric__label">{{ __('Сумма') }}</div>
-                <div class="crm-metric__value">{{ number_format((float) $obligation->amount, 2, ',', ' ') }} {{ $obligation->currency }}</div>
+                <div class="crm-metric__value">{{ number_format((float) $invoice->amount, 2, ',', ' ') }} {{ $invoiceCurrency }}</div>
             </div>
             <div class="col-md-3">
                 <div class="crm-metric__label">{{ __('Оплачено') }}</div>
-                <div class="crm-metric__value">{{ number_format($obligation->paidAmount(), 2, ',', ' ') }} {{ $obligation->currency }}</div>
+                <div class="crm-metric__value">{{ number_format($invoice->paidAmount(), 2, ',', ' ') }} {{ $invoiceCurrency }}</div>
             </div>
             <div class="col-md-3">
                 <div class="crm-metric__label">{{ __('Остаток') }}</div>
-                <div class="crm-metric__value">{{ number_format($obligation->remainingAmount(), 2, ',', ' ') }} {{ $obligation->currency }}</div>
+                <div class="crm-metric__value">{{ number_format($invoice->remainingAmount(), 2, ',', ' ') }} {{ $invoiceCurrency }}</div>
             </div>
         </div>
 
-        @forelse ($obligation->payments as $payment)
+        @forelse ($payments ?? $invoice->payments as $payment)
             @if ($loop->first)
                 <div class="table-responsive mt-3">
                     <table class="table table-sm table-vcenter card-table">
@@ -109,7 +110,7 @@
                             <td>{{ $payment->reference }}</td>
                             <td>{{ $payment->paid_at?->format('d.m.Y') ?? '—' }}</td>
                             <td>{{ $payment->account?->name ?? '—' }}</td>
-                            <td class="text-end">{{ number_format((float) $payment->amount, 2, ',', ' ') }} {{ $obligation->currency }}</td>
+                            <td class="text-end">{{ number_format((float) $payment->amount, 2, ',', ' ') }} {{ $invoiceCurrency }}</td>
                         </tr>
             @if ($loop->last)
                         </tbody>
@@ -119,7 +120,7 @@
         @empty
         @endforelse
 
-        @if ($canPay && $obligation->status->isPayable() && $accounts->isNotEmpty())
+        @if ($canPay && $invoice->status->isPayable() && $accounts->isNotEmpty())
             <form method="post" action="{{ route('purchases.obligations.payments.store', $order) }}" class="row g-3 mt-3" data-submit-guard>
                 @csrf
                 <div class="col-md-3">
@@ -142,7 +143,7 @@
                 </div>
                 <div class="col-md-2">
                     <label class="form-label" for="obl-amount">{{ __('Сумма') }}<span class="req">*</span></label>
-                    <input id="obl-amount" name="amount" type="number" step="0.01" min="0.01" max="{{ $obligation->remainingAmount() }}" class="form-control" value="{{ old('amount') }}" required>
+                    <input id="obl-amount" name="amount" type="number" step="0.01" min="0.01" max="{{ $invoice->remainingAmount() }}" class="form-control" value="{{ old('amount') }}" required>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label" for="obl-paid-at">{{ __('Дата оплаты') }}<span class="req">*</span></label>

@@ -20,8 +20,7 @@ class WidgetSpecGenerator
         private ?int $companyId = null,
         /** @var array<string, array<string, array{type: string, samples?: list<string>}>> */
         private array $validationSchema = [],
-    ) {
-    }
+    ) {}
 
     /**
      * @return array{ok: bool, spec: ?array, error: ?string, attempts: int, tokens: int}

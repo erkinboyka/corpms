@@ -41,7 +41,7 @@ final class BiInstructionGuard
         }
 
         foreach (self::TOPIC_TERMS as $term) {
-            if (preg_match('/(?<!\p{L})' . preg_quote($term, '/') . '\p{L}*/u', $text) === 1) {
+            if (preg_match('/(?<!\p{L})'.preg_quote($term, '/').'\p{L}*/u', $text) === 1) {
                 return true;
             }
         }

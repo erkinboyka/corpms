@@ -113,7 +113,10 @@ final class PayrollConnectorTest extends TestCase
         $second = $service->json($this->period, $this->user, $this->employee);
 
         self::assertSame($first, $second);
-        self::assertSame('1.0', $first['schema_version']);
+        self::assertSame('1.1', $first['schema_version']);
+        self::assertSame('TJ', $first['jurisdiction']);
+        self::assertSame('TJS', $first['currency']);
+        self::assertSame([], $first['tax_data']);
         self::assertSame('5120.00', $first['totals']['gross']);
         self::assertSame('500.00', $first['totals']['deductions']);
         self::assertSame('4620.00', $first['totals']['net']);
@@ -157,7 +160,7 @@ final class PayrollConnectorTest extends TestCase
         $this->getJson('/api/v1/payroll/periods/'.$this->period->id.'/export', [
             'Authorization' => 'Bearer '.$token,
         ])->assertOk()
-            ->assertJsonPath('schema_version', '1.0')
+            ->assertJsonPath('schema_version', '1.1')
             ->assertJsonPath('totals.gross', '5120.00')
             ->assertJsonPath('totals.net', '4620.00');
     }

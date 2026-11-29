@@ -20,8 +20,14 @@
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
+  "jurisdiction": "TJ",
+  "currency": "TJS",
   "period": {"id": 12, "period_start": "2026-10-01", "period_end": "2026-10-31", "status": "calculated"},
+  "tax_data": [{
+    "employee_no": "E-1", "component_code": "TAX", "rate": "10.00",
+    "amount": "500.00", "provided_at": "2026-11-28T12:00:00+00:00"
+  }],
   "totals": {"gross": "5120.00", "deductions": "1500.00", "net": "3620.00", "employees": 1},
   "lines": [{
     "employee_no": "E-1",
@@ -56,6 +62,14 @@
 | `К выплате` | `totals.net` | `gross - deductions` |
 
 `component_code` в JSON — устойчивый идентификатор для сопоставления с планом счетов 1C; в CSV его нет по соображениям обратной совместимости. Суммы — строки с двумя знаками, чтобы исключить потери точности и зависимость от locale.
+
+### REG-01: налоги как данные документа
+
+- `jurisdiction` = `TJ`, `currency` = `TJS`; конкретные ставки и правила начисления налогов Таджикистана не утверждены.
+- `tax_data[].rate` — справочная ставка из документа; `tax_data[].amount` — введённая сумма удержания. Сервис **никогда** не выводит сумму из ставки.
+- Налоговые данные видны только для сотрудников, попавших в RBAC/tenant-visibility экспорта; CSV-формат не менялся, чтобы не ломать существующий importer.
+- В ведомости данные вводятся через `POST /payroll/periods/{period}/tax-data` (`payroll.manage@company`), создают/обновляют `source=manual` строку и аудит `payroll.tax_data.saved`.
+- `schema_version` повышена до `1.1` добавочными полями; старые consumer'ы, читающие только `period`/`totals`/`lines`, совместимы.
 
 ## Токены
 

@@ -90,6 +90,83 @@
 - Роль Bumi выводится сервером из маршрута `crm.*` и сессии страницы; клиентский флаг `role` в `/bumi/ask` не влияет на роль и права.
 - Источники ответа показываются через существующий блок `sources` с глубокими ссылками на клиента, сделки и воронку; черновик фоллоу-апа — только текст и deep-link на карточку клиента, без отправки.
 
+### Бизнес-решения для P1 (28.11.2026, утверждены заказчиком)
+
+- `FIN-02`: базовая валюта хранится на компании (`companies.base_currency`), по умолчанию TJS. Единой базы на юрлица/филиалы пока нет — это отдельный срез `CMP-01`. Денежные суммы хранятся с 2 знаками.
+- `FIN-02`: курсы получаем из внешнего HTTP-эндпоинта, задаваемого переменными окружения; адреса проходят whitelist хостов, курс кэшируется по дате. При недоступности провайдера или некорректном ответе — `null`/«—», без устаревших и выдуманных курсов.
+- `PROC-01`: закупочное обязательство отражается через существующие `fin_invoices` (счёт поставщика) и `fin_transactions` (оплаты); приход идёт через движения склада. Отдельной таблицы обязательств нет, цепочка идемпотентна.
+- `REG-01`: юрисдикция — Таджикистан. Расчётные суммы детерминированы; ставки и налоги хранятся как данные документа, без автоматического расчёта по неподтверждённым правилам.
+- Порядок доделки оставшихся срезов: P1 → P2 → частично закрытые → P3. Коммит/push — только по отдельной просьбе.
+
+### FIN-02: закрытие (28.11.2026)
+
+- `companies.base_currency` добавляется миграцией, по умолчанию `TJS`; компания редактирует код в существующей карточке, изменение попадает в аудит `company.updated`.
+- Курсы: `config/fx.php` + `App\Domains\Finance\Services\ExchangeRateService`; провайдер выключен по умолчанию (`CORPMS_FX_ENABLED`), адрес проверяется `OutboundEndpointGuard` по whitelist, ответ принимается только с точной датой/парой и положительным числовым `rate`.
+- Кэш только успешных курсов, ключ включает компанию/дату/пару/адрес; нет просроченных и выдуманных курсов. Ошибка или некорректный ответ → `null`/«—».
+- `FinanceService::metrics()` и `budgetsWithActual()` добавляют конвертированные итоги в базу компании; legacy-счета/бюджеты без валюты остаются без конвертации, `usage_percent` не рассчитывается при отсутствии курса.
+- Проверки: `ExchangeRateTest` 8/8, `FinanceHttpTest` 12/12 — итого 20/20, 160 assertion; Pint и `git diff --check` зелёные. Реальный внешний провайдер не проверялся (только `Http::fake`).
+
+### PROC-01: закрытие (28.11.2026)
+
+- `PurchaseInvoiceService`: заказ в статусе `draft/ordered` создаёт ровно один счёт поставщика `fin_invoices` (`supplier_id`, `purchase_order_id`, `business_key=purchase_invoice:{order}`); повтор и гонка останавливаются уникальными ключами и аудитом `purchase.invoice_created`.
+- Оплата пишет `fin_payments` и расход `fin_transactions` с `source=supplier_invoice_payment`; ключ `purchase_invoice_payment:{invoice}:{reference}` идемпотентен по reference, частичная/полная оплата пересчитывает остаток в целых копейках, превышение и чужие счета/категории отклоняются. Аудит `purchase.invoice_paid`.
+- Приёмка на складе использует `business_key=purchase_receive:{order}:{item}` и `source_type=purchase_order`, поэтому повтор движения не удваивает остаток. Отмена заказа не скрывает счёт с оплатами (`purchase.invoice_cancelled`).
+- Legacy `purchase_obligations`, `purchase_obligation_payments`, `PurchaseObligationService` и старый источник `purchase_obligation_payment` оставлены в БД/коде для старых данных, но в активной цепочке не применяются; удаление не выполнялось.
+- Проверки: `PurchaseObligationHttpTest`, `InventoryHttpTest`, `FinanceHttpTest` — 30/30, 336 assertion; дополнительно sales-регрессия 5/5, 143 assertion; Pint и `git diff --check` зелёные. Внешние банковские/бухгалтерские системы не подключались.
+
+### ONB-01: закрытие (28.11.2026)
+
+- `OnboardingOrchestrator` сохраняет фиксированный порядок шагов `profile → documents → training → tasks → access`; шаг, упавший по причине неверных курсов/ролей, фиксируется в `onboarding_steps.error` и повторяется через `retry()` без повторения предыдущих сайд-эффектов.
+- Добавлен явный replay: `onboarding_events` с уникальным `(company_id, event_id)`; `start/run/retry/revoke` принимают `event_id`, сохраняют компактный результат (`flow_id`/`status`) и при повторе возвращают его без новых документов, enrollments, задач, ролей и уведомлений. HTTP-слой принимает `event_id` и разводит префиксы операций.
+- In-app уведомления оркестратор отправляет только через `NotificationService::CHANNEL_APP` (`onboarding.started/step_failed/completed/access_revoked`); email/Telegram не используются.
+- Отзыв снимает только роли, выданные потоком (`pre_existing=false`), повторный revoke — no-op; все новые записи имеют `company_id` и проверяются `TenantGuard`.
+- Ограничение: без явного `event_id` параллельный запуск шагов по-прежнему использует `attempts`-claim и поиск артефакта по заголовку; для внешних событий нужно передавать `event_id`.
+- Проверки: `OnboardingFlowTest` 4/4, 40 assertion. Реальные внешние события/Scheduler не подключались.
+
+### REG-01: закрытие (28.11.2026)
+
+- `corpms.payroll`: `jurisdiction=TJ`, `currency=TJS`, `decimal_places=2`, `auto_tax=false`. Налоговые правила ТР не выдумываются.
+- Арифметика вынесена в `App\Domains\Payroll\Calculation\PayrollAmounts`: целые центы, явно перечисленные режимы `fixed/hourly/overtime/percent/manual`, 4 золотых примера в `tests/Unit/PayrollAmountsTest.php`.
+- Ставка/сумма налога вводятся как данные документа: `payroll_tax_data`, форма на странице ведомости, `POST /payroll/periods/{period}/tax-data` с `payroll.manage@company`, аудит `payroll.tax_data.saved`. Изменение ставки не меняет сохранённую сумму; повторная запись не дублирует строку (`source=manual`).
+- Экспорт 1С: JSON `schema_version=1.1`, добавлены `jurisdiction`, `currency`, `tax_data` (только видимые сотрудники); CSV и legacy importer не тронуты.
+- Проверки: payroll-срез 28/28 тестов, 186 assertion; Pint и `git diff --check` зелёные. Реальная приёмка налоговых правил ТР остаётся target-verification.
+
+### AI-03: закрытие (29.11.2026)
+
+- `ai_action_plans` / `ai_action_steps` / `ai_action_approvals` — устойчивый черновик, шаги и история решений. `company_id` дублируется во всех таблицах и проверяется через `TenantGuard`; `action_plan_id` и `approval_url` возвращаются панелью (`AiPanelService::build`) для `/ai/message` и `/bumi/ask` без изменения контракта блоков.
+- Черновик создаётся только для `task_draft` и только под правом `analytics.ai.use`. Никаких записей в бизнес-объекты на этом этапе: `createFromBlocks()`/`decorateDraft()` пишут только план, шаги и аудит `ai.action.plan_created`.
+- Разделённое решение: `submit()` — автор, `approve()`/`reject()` — другой сотрудник с `analytics.ai.use` и правом инструмента. `assertActor()` перепроверяет tenant, AI-доступ и право на каждом решении; TTL (`AI_ACTION_TTL_MINUTES`, default 60) аннулирует просроченные планы.
+- Отпечаток `AiActionFingerprint` связывает компанию/план/шаг/аргументы; ключ идемпотентности дополнительно фиксирует согласующего и момент решения. Подмена аргументов после согласования блокируется (`fingerprint_mismatch`). Успешный шаг повторно не исполняется.
+- `AiActionExecutor` перед КАЖДЫМ запуском заново проверяет tenant автора и согласующего, их права, решение, отпечаток и ключ, затем под блокировкой строки списывает попытку. Единственное исполняемое действие — `create_task` (`tasks.create`) через `TaskService`; деньги, подписи, доставка, CRM, webhooks входят в `DANGEROUS_TOOLS` и недоступны. Уведомления — только `NotificationService::CHANNEL_APP`.
+- Очередь `ExecuteAiActionStep` и команда `corpms:ai-action-recover` идут через тот же идемпотентный executor; повтор из очереди и ручное восстановление не дублируют задачу.
+- Веб-слой: `/ai/actions` (список, просмотр, submit/approve/reject/cancel/retry) под `permission:analytics.ai.use` и throttle; Tabler-представления `ai/actions/index` и `ai/actions/show`. Public API и OpenAPI не расширялись.
+- 8 золотых кейсов `AiEvalCases.php` и контракты `AiToolRegistry`/BI не изменены.
+- Проверки: `AiActionFingerprintTest` 3/3 (13 assertions), `AiActionPlanTest` 4/4 (45 assertions), `AiActionLifecycleTest` 6/6 (65 assertions) — итого 13/13, 123 assertion. Реальные воркеры/очередь и целевой хост не проверялись.
+
+### HR-03: закрытие (29.11.2026)
+
+- `employees.employment_type` и append-only `employee_history`: приём, перевод, смена типа занятости и статуса пишут приказ/причину/автора; явный `event_id` даёт no-op при повторе, конфликтующий payload с тем же ключом возвращает сохранённую запись и не перезаписывает историю. Параллельный запуск без `event_id` остаётся документированным ограничением.
+- Переводы и смена типа занятости идут через `EmployeeHistoryService`, а не через свободное обновление карточки; уведомление `employee.history_recorded` — только in-app. Чужие company/employee/role/department/position в историю не попадают.
+- Ночные и недельные смены `schedule_shifts` участвуют в расчёте табеля: точечная смена перекрывает шаблон выходного дня, выход после полуночи относится к смене предыдущего дня, в `schedule_snapshot` фиксируются `is_night`/`crosses_midnight`/`end_date`.
+- Приёмка терминала по чек-листу фиксируется в `terminal_acceptances` с replay по `event_id`, аудитом и опциональным гейтом `CORPMS_HR_REQUIRE_TERMINAL_ACCEPTANCE` (по умолчанию `false`). Gate проверяется только при получении токена через контейнер; прямые вызовы через `new BiometricService` не ломаются.
+- Проверки: `Hr03EmployeeHistoryTest` 5/5 и `Hr03ShiftAndTerminalTest` 5/5 (итого 10/10, 48 assertions); HR/attendance/notification regression 58/58 (300 assertions). Реальный импорт кадровых данных и события без `event_id` не подтверждены.
+
+### PROC-02: закрытие (29.11.2026)
+
+- `purchase_requisitions`/`purchase_requisition_items` и `purchase_quotes`/`purchase_quote_items` хранят company_id в заголовках; дочерние строки доступны только через проверенного родителя. `TenantGuard` проверяет склад, отдел, сотрудника, товар и поставщика; все мутации идут в транзакции с `lockForUpdate()`.
+- `PurchaseRequisitionService` permits draft → submitted → approved/rejected/cancelled → converted. Согласование требует ровно одного выбранного предложения и минимум двух участников (или непустого `single_source_reason`); повторное согласование не пишет второй аудит.
+- Конвертация создаёт только черновик `PurchaseOrder`: supplier/warehouse берутся из выбранного предложения и заявки, позиции — из предложенных товаров, итог считается в целых копейках. Счёт, платёж, складские движения и отправка поставщику не создаются; повтор возвращает уже созданный заказ.
+- Новое право `purchases.approve@company` выдано `super_admin`, `company_director`, `deputy_director`; остальные действия под `purchases.manage`, чтение — под `purchases.view`. Tabler-страницы заявок и долгов добавлены точечно, без общего redesign.
+- `SupplierDebtService` читает только открытые `fin_invoices` своей компании; платежи дополнительно фильтруются по `company_id`, поэтому чужая ссылка `invoice_id` не уменьшает остаток. Отдельный активный ledger долгов не создан.
+- Проверки: `PurchaseRequisitionHttpTest`, `PurchaseQuoteHttpTest`, `SupplierDebtHttpTest` — 10/10, 103 assertions; broader regression с RBAC/sidebar/PROC/FIN/HR — 180/180, 1138 assertions. Частичная поставка, реальные порталы поставщиков и внешнее согласование не подтверждены.
+
+### FIN-03: закрытие (29.11.2026)
+
+- `fin_bank_statements`/`fin_bank_statement_lines`: приватный CSV (`bank-statements/company{id}/...`), лимит 5 МБ/5000 строк, строгий заголовок, replay по `sha1(company|account|content)`, повторяющиеся строки различаются `row_number`. Файл не отдаётся публичным маршрутом.
+- `BankReconciliationService` сопоставляет только несовпавшие строки с уже существующими платежами компании и проводками счета: сначала точный reference/business_key (score 100), затем сумма ±0.005, дата ±3 дня и общий токен описания (score 60). Один кандидат → match, несколько → `ambiguous`, один-к-одному сохраняется через исключение уже сопоставленных платежей; `unmatch` очищает ссылку. Журнал и баланс не меняются.
+- `CashFlowForecastService` строит месячные корзины по валютам счетов, остатки и проведённые потоки в копейках; конвертация в базовую валюту компании только по валидному курсу на конец месяца. Missing/invalid/disabled FX даёт `null`, а не старый курс. Legacy-счета без валюты попадают в отдельный `legacy_documents` с `currency=null`, `converted=null`.
+- Проверки: `BankStatementReconciliationTest` и `CashFlowForecastTest` — 11/11, 75 assertions; полный suite 1018/1018, 7423 assertions. Реальный банковский API, PDF/OCR, автоматическая запись в Главную книгу, webhooks и external acceptance не реализованы/не подтверждены.
+
 ---
 
 ## Порядок выполнения
@@ -287,6 +364,24 @@
 - Веб: `SalesDashboardController`, `resources/views/sales/dashboard/index.blade.php`, `/sales/dashboard` по праву `sales.view`, пункт сайдбара «Дашборд продаж». Существующий Tabler-стиль сохранён.
 - Публичный API: GET `/api/v1/sales/dashboard` по ability `sales.view`; CRM-блок дополнительно требует `crm.view`. Путь и тег `SalesDashboard` добавлены в route-exact `docs/openapi/v1.yaml`; в группах CRM/pipeline/sales опубликовано 28 + 9 + 20 = 57 маршрутов.
 - Тесты: `tests/Feature/Web/SalesDashboardHttpTest.php` и `tests/Feature/Api/SalesDashboardApiTest.php` — права, scope, tenant-isolation, CRM gating, KPI/конверсия/forecast/stale deals/сверка и структура ответа. Целевые: 7/7 (62 assertions); полный suite: 911/911 (6574 assertions). Изменения остаются незакоммиченными и не запушенными.
+
+### RAG-01 — закрыто 28.11.2026
+
+- `app/Domains/Ai/Eval/RagRetrievalCase.php` и `RagRetrievalCases.php` — фиксированный набор из 6 кейсов: 2 tenant × (два положительных запроса + negative с чужим маркером). Набор не меняет 8 золотых кейсов ответов Bumi из `AiEvalCases`.
+- `app/Domains/Ai/Eval/RagRetrievalEvaluator.php` — прогон через реальный `DocumentRagService` в откатываемой транзакции. Метрики: `recall@k`, MRR, `tenant_negative`, доля прошедших кейсов, latency; дополнительно проверяются `source`/`index_version` у каждого фрагмента. Режим `fixture` принудительно отключает embeddings и измеряет keyword-деградацию без сети; `provider` использует настроенный endpoint и честно помечает режим в отчёте.
+- `app/Console/Commands/EvaluateRagRetrievalCommand.php`, `composer rag-eval`, `AI_RAG_EVAL_REPORT_PATH` — воспроизводимый запуск и отдельный JSON-отчёт от golden-set ответов (`bumi:ai-eval`). Фикстуры после прогона не остаются в рабочей БД.
+- Negative-кейсы содержат маркеры чужого tenant без общих слов с локальными документами; ожидается пустой результат. Проверка tenant-изоляции идёт по ID документов обоих tenant, а не только по тексту ответа.
+- Тесты: `tests/Feature/Ai/RagRetrievalEvalTest.php` — детерминированность, метрики, откат фикстур, JSON-отчёт, artisan-команда и отказ неизвестного режима; 5/5 (46 assertions). RAG-related targeted: 34/34 (184 assertions). Полный suite: 1018/1018 (7423 assertions).
+- Оговорка: fixture подтверждает только keyword-поиск и изоляцию; качество реального embeddings-провайдера, качество сканов и стоимость остаются target-verification и не заявлены как проверенные.
+
+### TSK-01 — закрыто 29.11.2026
+
+- `task_categories` — справочник компании с уникальным именем в тенанте; `tasks.category_id` добавляется отдельной миграцией с `nullOnDelete`. Mutating-ручки под `tasks.manage`, чтение — под `tasks.view`, все операции проходят `TenantGuard` и пишут аудит `task_category.*`.
+- `task_checklist_items` — шаги с `sort_order`, `is_done`, `completed_at`, `completed_by`; порядок считается под `lockForUpdate()` по задаче, поэтому параллельные добавления не коллидируют. Изменение доступно автору, исполнителю или holder'у `tasks.manage`; аудит `task.checklist_*`.
+- `task_reminders` — `notification_key = sha1(company|task|employee|remind_at)` даёт idempotent replay; время либо фиксированное, либо `deadline - offset_minutes`. `sendDue()` выбирает только `pending` и согласованные tenant-строки, повторно блокирует строку, пропускает завершённые/чужие задачи и отправляет только `NotificationService::CHANNEL_APP`. Финальный статус задачи снимает неотправленные напоминания через `cancelForTask()`.
+- `task_recurrences` / `task_recurrence_instances` — правило `daily|weekly|monthly` с интервалом, `next_due_at`, `end_at`; `occurrence_key` защищает от повторной генерации. `generateDue()` создаёт новую задачу через `TaskService::create()` с наследованием базовых полей, категории и исполнителей той же компании; вложения, результаты, комментарии, статус и история не копируются. Уведомление исполнителей — только in-app.
+- Новых прав не добавлено: используются `tasks.view`, `tasks.create`, `tasks.manage`. Сайдбар, подписи enum/аудита и типы уведомлений подключены точечно; legacy Tabler-разметка сохранена, без `backdrop-filter` в новых модалках.
+- Тесты: `TaskCategoryTest`, `TaskChecklistTest`, `TaskReminderTest`, `TaskRecurrenceTest` — 19/19 (97 assertions); task/RBAC regression — 53/53 (278 assertions); полный suite 1018/1018 (7423 assertions). Локальные миграции применены, `GET /dashboard`, `/tasks/categories`, `/tasks/mine` возвращают 200. Реальные email/Telegram, календарные исключения, редактирование серии и приёмка на целевом хосте не подтверждены.
 
 ## Источники research
 

@@ -26,8 +26,7 @@ class DashboardGenerator
         private DashboardPlanAi $planAi,
         private WidgetCatalog $catalog,
         private SchemaInspector $inspector,
-    ) {
-    }
+    ) {}
 
     public function generate(BiDashboard $dashboard, string $instruction, int $companyId): void
     {
@@ -44,7 +43,7 @@ class DashboardGenerator
 
         $plan = $this->planAi->plan($instruction, $schema, $this->catalog->compactJson());
 
-        if (!$plan['ok'] || !is_array($plan['plan'])) {
+        if (! $plan['ok'] || ! is_array($plan['plan'])) {
             throw new RuntimeException($plan['error'] ?? 'ИИ не смог составить план дашборда.');
         }
 
@@ -147,20 +146,20 @@ class DashboardGenerator
                 break;
             }
 
-            if (!is_array($entry)) {
+            if (! is_array($entry)) {
                 continue;
             }
 
             $family = trim((string) ($entry['name'] ?? ''));
 
-            if (!$this->catalog->hasFamily($family)) {
+            if (! $this->catalog->hasFamily($family)) {
                 continue;
             }
 
             $type = $entry['type'] ?? null;
             $type = is_string($type) && $type !== '' ? $type : null;
 
-            if ($type !== null && !$this->catalog->hasType($family, $type)) {
+            if ($type !== null && ! $this->catalog->hasType($family, $type)) {
                 $type = null;
             }
 

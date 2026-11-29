@@ -70,7 +70,7 @@ class ScormImportService
         Storage::disk('local')->put($manifestPath, $xml);
 
         $package = DB::transaction(function () use (
-            $courseId, $manifest, $manifestPath, $format, $user, $me, $auditAction,
+            $courseId, $manifest, $manifestPath, $format, $user, $me,
         ): LmsScormPackage {
             $course = $this->resolveCourse($courseId, $manifest, $user, $me);
             $this->syncLessons($course, $manifest['lessons'], $user, $me);
@@ -123,7 +123,7 @@ class ScormImportService
         }
 
         $previous = libxml_use_internal_errors(true);
-        $document = new DOMDocument();
+        $document = new DOMDocument;
         $loaded = $document->loadXML($xml, LIBXML_NONET);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
@@ -243,7 +243,7 @@ class ScormImportService
             throw ValidationException::withMessages(['file' => __('ZIP не поддерживается этим PHP')]);
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($file->getRealPath() ?: '') !== true) {
             throw ValidationException::withMessages(['file' => __('Некорректный ZIP-архив')]);
         }

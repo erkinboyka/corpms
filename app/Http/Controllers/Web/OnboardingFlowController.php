@@ -84,6 +84,7 @@ class OnboardingFlowController extends Controller
             'role_slugs' => ['nullable', 'array'],
             'role_slugs.*' => ['string', 'exists:roles,slug'],
             'task_title' => ['nullable', 'string', 'max:255'],
+            'event_id' => ['nullable', 'string', 'max:100'],
         ], [], ['employee_id' => __('сотрудник')]);
 
         $employee = Employee::query()->findOrFail((int) $validated['employee_id']);
@@ -93,9 +94,20 @@ class OnboardingFlowController extends Controller
             TenantGuard::ensureReference('lms_courses', (int) $courseId, $me);
         }
 
+        $eventId = $validated['event_id'] ?? null;
+
         try {
-            $flow = $this->orchestrator->start($employee, $request->user(), $validated);
-            $flow = $this->orchestrator->run($flow, $request->user());
+            $flow = $this->orchestrator->start(
+                $employee,
+                $request->user(),
+                $validated,
+                $eventId === null ? null : 'onboarding:start:'.$eventId,
+            );
+            $flow = $this->orchestrator->run(
+                $flow,
+                $request->user(),
+                $eventId === null ? null : 'onboarding:run:'.$eventId,
+            );
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['status' => $e->getMessage()])->withInput();
         }
@@ -110,8 +122,10 @@ class OnboardingFlowController extends Controller
         \assert($me !== null);
         TenantGuard::ensure($flow, $me);
 
+        $eventId = $request->validate(['event_id' => ['nullable', 'string', 'max:100']])['event_id'] ?? null;
+
         try {
-            $this->orchestrator->run($flow, $request->user());
+            $this->orchestrator->run($flow, $request->user(), $eventId === null ? null : 'onboarding:run:'.$eventId);
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['status' => $e->getMessage()]);
         }
@@ -135,14 +149,23 @@ class OnboardingFlowController extends Controller
             'role_slugs' => ['nullable', 'array'],
             'role_slugs.*' => ['string', 'exists:roles,slug'],
             'task_title' => ['nullable', 'string', 'max:255'],
+            'event_id' => ['nullable', 'string', 'max:100'],
         ]);
 
         foreach ($options['course_ids'] ?? [] as $courseId) {
             TenantGuard::ensureReference('lms_courses', (int) $courseId, $me);
         }
 
+        $eventId = $options['event_id'] ?? null;
+
         try {
-            $this->orchestrator->retry($flow, $step, $request->user(), $options);
+            $this->orchestrator->retry(
+                $flow,
+                $step,
+                $request->user(),
+                $options,
+                $eventId === null ? null : 'onboarding:retry:'.$eventId.':'.$step,
+            );
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['status' => $e->getMessage()]);
         }
@@ -156,7 +179,8 @@ class OnboardingFlowController extends Controller
         \assert($me !== null);
         TenantGuard::ensure($flow, $me);
 
-        $this->orchestrator->revoke($flow, $request->user());
+        $eventId = $request->validate(['event_id' => ['nullable', 'string', 'max:100']])['event_id'] ?? null;
+        $this->orchestrator->revoke($flow, $request->user(), $eventId === null ? null : 'onboarding:revoke:'.$eventId);
 
         return back()->with('status', __('Доступы, выданные потоком, отозваны'));
     }

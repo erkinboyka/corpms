@@ -81,6 +81,7 @@ final class WidgetSpecCompiler
         foreach ($source as $name => $query) {
             if (! is_array($query)) {
                 $queries[(string) $name] = $query;
+
                 continue;
             }
 

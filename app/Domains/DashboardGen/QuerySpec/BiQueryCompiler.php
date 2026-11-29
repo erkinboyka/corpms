@@ -35,6 +35,7 @@ final class BiQueryCompiler
         foreach ($spec->queries() as $name => $query) {
             if (is_string($query)) {
                 $queries[$name] = $query;
+
                 continue;
             }
 
@@ -98,6 +99,7 @@ final class BiQueryCompiler
             foreach ($query['group_by'] as $field) {
                 if (is_string($field) && isset($selectAliases[strtolower($field)])) {
                     $groups[] = $this->q($field, $driver);
+
                     continue;
                 }
 
@@ -169,7 +171,7 @@ final class BiQueryCompiler
                 : 'DATE('.$column.')',
             BiQuerySpec::EXPR_MONTH => $driver === 'sqlite'
                 ? "strftime('%Y-%m', ".$column.')'
-                : "DATE_FORMAT(".$column.", '%Y-%m')",
+                : 'DATE_FORMAT('.$column.", '%Y-%m')",
             default => throw new RuntimeException('Неизвестное выражение: '.$expr),
         };
     }

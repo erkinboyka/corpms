@@ -56,10 +56,20 @@
                         <i class="ti ti-calendar-week me-1"></i>{{ __('Рабочие дни') }}:
                         {{ implode(', ', array_map(fn ($day) => $dayNames[$day] ?? (string) $day, $schedule->workingDays())) }}
                     </div>
+                    <div class="crm-entity__meta">
+                        <i class="ti ti-moon me-1"></i>{{ __('Смены') }}:
+                        @forelse ($schedule->shifts as $shift)
+                            {{ $shift->date?->format('d.m.Y') ?? ($dayNames[$shift->day_of_week] ?? '#'.$shift->day_of_week) }}
+                            {{ \Carbon\Carbon::parse($shift->start_time)->format('H:i') }}–{{ \Carbon\Carbon::parse($shift->end_time)->format('H:i') }}{{ $shift->crosses_midnight ? ' (+1)' : '' }}{{ $loop->last ? '' : '; ' }}
+                        @empty
+                            —
+                        @endforelse
+                    </div>
                     <div class="crm-entity__footer">
                         <span class="text-secondary small"><i class="ti ti-bed me-1"></i>{{ __('отдых ≥') }} {{ $schedule->min_rest_hours ?? 8 }} {{ __('ч') }}</span>
                         @if ($canManage)
                             <span class="d-flex gap-1">
+                                <button class="btn btn-sm btn-ghost-secondary" title="{{ __("Добавить смену") }}" data-bs-toggle="modal" data-bs-target="#newShift-{{ $schedule->id }}"><i class="ti ti-moon"></i></button>
                                 <button class="btn btn-sm btn-ghost-secondary" title="{{ __("Изменить график") }}" data-bs-toggle="modal" data-bs-target="#editSchedule-{{ $schedule->id }}"><i class="ti ti-pencil"></i></button>
                                 <form method="post" action="{{ route('schedules.destroy', $schedule) }}" data-confirm="{{ __('Удалить график') }} «{{ $schedule->name }}»? {{ __('Допустимо только без назначений сотрудникам') }}." data-confirm-danger="1" data-submit-guard>
                                     @csrf @method('DELETE')
@@ -249,6 +259,72 @@
             <div class="modal-footer">
                 <button type="button" class="btn" data-bs-dismiss="modal">{{ __('Отмена') }}</button>
                 <button type="submit" class="btn btn-primary">{{ __('Сохранить') }}</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endforeach
+
+{{-- смены: точечная дата переопределяет день недели --}}
+@foreach ($schedules as $schedule)
+<div class="modal modal-blur fade" id="newShift-{{ $schedule->id }}" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <form class="modal-content" method="post" action="{{ route('schedules.shifts.store', $schedule) }}" data-submit-guard>
+            @csrf
+            <div class="modal-header"><h5 class="modal-title">{{ __('Смена в графике') }} «{{ $schedule->name }}»</h5></div>
+            <div class="modal-body">
+                <div class="crm-form__row">
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-day-{{ $schedule->id }}">{{ __('День недели') }}</label>
+                        <select id="sh-day-{{ $schedule->id }}" class="form-select" name="day_of_week">
+                            <option value="">{{ __('не задан') }}</option>
+                            @foreach ($dayNames as $day => $label)
+                                <option value="{{ $day }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-date-{{ $schedule->id }}">{{ __('Точная дата') }}</label>
+                        <input type="date" id="sh-date-{{ $schedule->id }}" class="form-control" name="date">
+                        <div class="form-text">{{ __('Если заполнена, имеет приоритет над днём недели') }}</div>
+                    </div>
+                </div>
+                <div class="crm-form__row">
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-start-{{ $schedule->id }}">{{ __('Начало') }}</label>
+                        <input type="time" id="sh-start-{{ $schedule->id }}" class="form-control" name="start_time" value="22:00" required>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-end-{{ $schedule->id }}">{{ __('Конец') }}</label>
+                        <input type="time" id="sh-end-{{ $schedule->id }}" class="form-control" name="end_time" value="06:00" required>
+                    </div>
+                </div>
+                <div class="crm-form__row">
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-bs-{{ $schedule->id }}">{{ __('Перерыв с') }}</label>
+                        <input type="time" id="sh-bs-{{ $schedule->id }}" class="form-control" name="break_start">
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="sh-be-{{ $schedule->id }}">{{ __('Перерыв до') }}</label>
+                        <input type="time" id="sh-be-{{ $schedule->id }}" class="form-control" name="break_end">
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-3">
+                    <label class="form-check">
+                        <input type="hidden" name="is_night" value="0">
+                        <input class="form-check-input" type="checkbox" name="is_night" value="1">
+                        <span class="form-check-label">{{ __('Ночная смена') }}</span>
+                    </label>
+                    <label class="form-check">
+                        <input type="hidden" name="crosses_midnight" value="0">
+                        <input class="form-check-input" type="checkbox" name="crosses_midnight" value="1">
+                        <span class="form-check-label">{{ __('Через полночь') }}</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn" data-bs-dismiss="modal">{{ __('Отмена') }}</button>
+                <button type="submit" class="btn btn-primary">{{ __('Добавить смену') }}</button>
             </div>
         </form>
     </div>

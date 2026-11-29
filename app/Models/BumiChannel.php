@@ -48,7 +48,7 @@ class BumiChannel extends Model
                     $decoded = json_decode($plain, true, 32, JSON_THROW_ON_ERROR);
 
                     return is_array($decoded) ? $decoded : [];
-                } catch (JsonException | \Throwable) {
+                } catch (JsonException|\Throwable) {
                     return [];
                 }
             },

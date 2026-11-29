@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Web;
 
+use App\Domains\Payroll\Services\PayrollCalculationService;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Company;
@@ -15,6 +16,7 @@ use App\Models\LeaveRequest;
 use App\Models\PayrollLine;
 use App\Models\PayrollPayment;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollTaxData;
 use App\Models\Role;
 use App\Models\SalaryComponent;
 use App\Models\User;
@@ -95,7 +97,8 @@ class PayrollHttpTest extends TestCase
         SalaryComponent::create(['company_id' => $this->company->id, 'code' => 'SALARY', 'name' => 'Оклад', 'kind' => 'earning', 'calculation' => 'fixed', 'rate' => 0]);
         SalaryComponent::create(['company_id' => $this->company->id, 'code' => 'OVERTIME', 'name' => 'Сверхурочные', 'kind' => 'earning', 'calculation' => 'overtime', 'rate' => 15]);
         SalaryComponent::create(['company_id' => $this->company->id, 'code' => 'ADVANCE', 'name' => 'Аванс', 'kind' => 'deduction', 'calculation' => 'fixed', 'rate' => 1000]);
-        SalaryComponent::create(['company_id' => $this->company->id, 'code' => 'TAX', 'name' => 'Налог', 'kind' => 'deduction', 'calculation' => 'percent', 'rate' => 10]);
+        // REG-01: налог — не авто-правило, а данные документа (ручная строка).
+        SalaryComponent::create(['company_id' => $this->company->id, 'code' => 'TAX', 'name' => 'Налог', 'kind' => 'deduction', 'calculation' => 'manual', 'rate' => 0]);
     }
 
     /** Табель за октябрь 2026: 168 отработанных часов + 8 часов переработки. */
@@ -144,7 +147,22 @@ class PayrollHttpTest extends TestCase
         $this->seedTimesheet($employee);
         $this->seedComponents();
 
-        return $this->makePeriod();
+        $period = $this->makePeriod();
+        $taxComponent = SalaryComponent::query()
+            ->where('company_id', $this->company->id)
+            ->where('code', 'TAX')
+            ->firstOrFail();
+
+        // 500 — сумма из документа; ставка 10% только справочная.
+        app(PayrollCalculationService::class)->saveTaxData($period, [
+            'employee_id' => $employee->id,
+            'component_id' => $taxComponent->id,
+            'rate' => 10,
+            'amount' => 500,
+            'note' => 'Налог по данным документа',
+        ], $this->adminUser);
+
+        return $period;
     }
 
     /** Гейтинг: без payroll.* — 403; super_admin — 200 и пункт в сайдбаре. */
@@ -236,6 +254,84 @@ class PayrollHttpTest extends TestCase
         $this->post('/payroll/periods/'.$period->id.'/calculate')->assertRedirect();
         $this->assertSame(4, PayrollLine::query()->where('period_id', $period->id)->count());
         $this->assertEquals(3620.0, (float) $period->refresh()->net_amount);
+    }
+
+    /** REG-01: сумма налога — данные документа; ставка справочная и сумму не меняет. */
+    public function test_tax_amount_is_document_data_not_derived_from_rate(): void
+    {
+        $period = $this->fullFixture();
+        $this->post('/payroll/periods/'.$period->id.'/calculate')->assertRedirect();
+
+        $tax = PayrollTaxData::query()->where('period_id', $period->id)->firstOrFail();
+        $payload = [
+            'employee_id' => $tax->employee_id,
+            'component_id' => $tax->component_id,
+            'rate' => 20,
+            'amount' => 500,
+            'note' => 'Ставка уточнена, сумма из документа',
+        ];
+
+        $this->post('/payroll/periods/'.$period->id.'/tax-data', $payload)->assertRedirect();
+
+        self::assertEquals(20.0, (float) $tax->refresh()->rate);
+        self::assertEquals(500.0, (float) PayrollLine::query()
+            ->where('period_id', $period->id)
+            ->where('component_id', $tax->component_id)
+            ->where('source', 'manual')
+            ->value('amount'));
+        self::assertEquals(1500.0, (float) $period->refresh()->deduction_amount);
+
+        $payload['rate'] = 5;
+        $payload['amount'] = 600;
+        $this->post('/payroll/periods/'.$period->id.'/tax-data', $payload)->assertRedirect();
+
+        self::assertEquals(5.0, (float) $tax->refresh()->rate);
+        self::assertEquals(600.0, (float) PayrollLine::query()
+            ->where('period_id', $period->id)
+            ->where('component_id', $tax->component_id)
+            ->where('source', 'manual')
+            ->value('amount'));
+        self::assertEquals(1600.0, (float) $period->refresh()->deduction_amount);
+        self::assertSame(1, PayrollTaxData::query()->where('period_id', $period->id)->count(), 'Повторная запись не дублирует данные');
+    }
+
+    /** REG-01: чужие сотрудники и компоненты не принимаются. */
+    public function test_tax_data_rejects_foreign_tenant_references(): void
+    {
+        $period = $this->fullFixture();
+        $foreign = Company::create(['name' => 'Foreign Payroll', 'code' => 'foreignpayroll']);
+        $foreignEmployee = Employee::create([
+            'company_id' => $foreign->id,
+            'user_id' => User::factory()->create()->id,
+            'employee_no' => 'F-1',
+            'first_name' => 'Чужой',
+            'last_name' => 'Сотрудник',
+            'hired_at' => '2025-01-01',
+            'status' => 'active',
+        ]);
+        $foreignComponent = SalaryComponent::create([
+            'company_id' => $foreign->id,
+            'code' => 'TAX',
+            'name' => 'Чужой налог',
+            'kind' => 'deduction',
+            'calculation' => 'manual',
+            'rate' => 0,
+        ]);
+        $tax = PayrollTaxData::query()->where('period_id', $period->id)->firstOrFail();
+
+        $this->post('/payroll/periods/'.$period->id.'/tax-data', [
+            'employee_id' => $foreignEmployee->id,
+            'component_id' => $tax->component_id,
+            'amount' => 100,
+        ])->assertSessionHasErrors('employee_id');
+
+        $this->post('/payroll/periods/'.$period->id.'/tax-data', [
+            'employee_id' => $tax->employee_id,
+            'component_id' => $foreignComponent->id,
+            'amount' => 100,
+        ])->assertSessionHasErrors('component_id');
+
+        self::assertSame(1, PayrollTaxData::query()->where('period_id', $period->id)->count());
     }
 
     /** Оплачиваемый отпуск идёт в часы hourly-компонента: отпуск ≠ прогул и ≠ 0. */

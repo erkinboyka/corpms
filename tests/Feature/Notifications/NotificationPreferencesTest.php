@@ -10,7 +10,6 @@ use App\Models\AppNotification;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\NotificationDigestItem;
-use App\Models\NotificationPreference;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;

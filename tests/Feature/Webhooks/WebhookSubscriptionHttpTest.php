@@ -14,6 +14,7 @@ use App\Models\WebhookSubscription;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** P2-2a: управление подписками через API, endpoint guard и ротация секрета. */
@@ -53,7 +54,7 @@ final class WebhookSubscriptionHttpTest extends TestCase
     }
 
     /** @param array<string, mixed> $payload */
-    private function create(array $payload): \Illuminate\Testing\TestResponse
+    private function create(array $payload): TestResponse
     {
         return $this->postJson('/api/v1/webhooks', $payload, [
             'Authorization' => 'Bearer '.$this->token,

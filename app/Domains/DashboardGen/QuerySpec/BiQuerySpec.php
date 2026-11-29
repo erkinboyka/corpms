@@ -18,14 +18,23 @@ use RuntimeException;
 final class BiQuerySpec
 {
     public const EXPR_COLUMN = 'column';
+
     public const EXPR_COUNT = 'count';
+
     public const EXPR_SUM = 'sum';
+
     public const EXPR_AVG = 'avg';
+
     public const EXPR_MIN = 'min';
+
     public const EXPR_MAX = 'max';
+
     public const EXPR_MONTH = 'month';
+
     public const EXPR_YEAR = 'year';
+
     public const EXPR_DATE = 'date';
+
     public const EXPR_LITERAL = 'literal';
 
     public const OPERATORS = [
@@ -79,6 +88,7 @@ final class BiQuerySpec
         foreach ($source as $name => $query) {
             if (is_string($query) && trim($query) !== '') {
                 $queries[(string) $name] = trim($query);
+
                 continue;
             }
 
@@ -146,6 +156,7 @@ final class BiQuerySpec
         foreach ((array) ($query['order_by'] ?? []) as $order) {
             if (is_string($order)) {
                 $orderBy[] = ['column' => $order, 'dir' => 'asc'];
+
                 continue;
             }
 

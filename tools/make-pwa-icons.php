@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 $dir = dirname(__DIR__).'/public/icons';
-if (!is_dir($dir)) {
+if (! is_dir($dir)) {
     mkdir($dir, 0755, true);
 }
 

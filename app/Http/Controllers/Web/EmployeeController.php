@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Hr\Services\EmployeeHistoryService;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\Employee;
@@ -13,6 +14,7 @@ use App\Models\Position;
 use App\Models\Role;
 use App\Models\WorkSchedule;
 use App\Shared\Enums\EmployeeStatus;
+use App\Shared\Enums\EmploymentType;
 use App\Shared\Enums\PermissionScope;
 use App\Support\PermissionService;
 use App\Support\TenantGuard;
@@ -31,6 +33,7 @@ class EmployeeController extends Controller
     public function __construct(
         protected PermissionService $permissions,
         protected AuditService $audit,
+        protected EmployeeHistoryService $history,
     ) {}
 
     public function index(Request $request): View
@@ -116,6 +119,8 @@ class EmployeeController extends Controller
             'hired_at' => ['nullable', 'date'],
             'work_schedule_id' => ['nullable', 'exists:work_schedules,id'],
             'status' => ['required', 'in:active,inactive'],
+            'employment_type' => ['sometimes', Rule::enum(EmploymentType::class)],
+            'event_id' => ['sometimes', 'nullable', 'string', 'max:64'],
         ], [
             'phone.regex' => __('Формат: международный номер, начинается с +7/+992/… (например +7 (999) 123-45-67).'),
         ]);
@@ -132,9 +137,11 @@ class EmployeeController extends Controller
             }
         }
 
-        $employee = Employee::create($validated);
+        $employeeAttributes = array_diff_key($validated, array_flip(['event_id']));
+        $employee = Employee::create($employeeAttributes);
 
         $this->audit->log($request->user(), 'employee.created', 'employee', $employee->id, null, $validated);
+        $this->history->recordHire($employee, $request->user(), $validated['event_id'] ?? null);
 
         return back()->with('status', 'Сотрудник добавлен: '.$employee->last_name.' '.$employee->first_name);
     }
@@ -144,7 +151,7 @@ class EmployeeController extends Controller
         TenantGuard::ensureEmployee($employee, $request->user()->employee);
         abort_unless($this->permissions->canAccessEmployee($request->user(), 'employees.view', $employee), 403);
 
-        $employee->load(['user', 'department', 'position', 'roles', 'workSchedule', 'notifications']);
+        $employee->load(['user', 'department', 'position', 'roles', 'workSchedule', 'notifications', 'history.actor']);
 
         $canManage = $this->permissions->canAccessEmployee($request->user(), 'employees.manage', $employee);
         // реквизиты (email/телефон) — отдельное право employees.view_props (п.11 ТЗ)
@@ -181,6 +188,11 @@ class EmployeeController extends Controller
             'department_id' => ['nullable', 'exists:departments,id'],
             'position_id' => ['nullable', 'exists:positions,id'],
             'work_schedule_id' => ['nullable', 'exists:work_schedules,id'],
+            'employment_type' => ['sometimes', Rule::enum(EmploymentType::class)],
+            'event_id' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'order_no' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'effective_from' => ['sometimes', 'nullable', 'date'],
         ], [
             'phone.regex' => __('Формат: международный номер, начинается с +7/+992/… (например +7 (999) 123-45-67).'),
         ]);
@@ -201,10 +213,18 @@ class EmployeeController extends Controller
         if ($validated['fired_at'] !== null && $employee->hired_at !== null && $validated['fired_at'] < $employee->hired_at->toDateString()) {
             throw ValidationException::withMessages(['fired_at' => __('Дата увольнения не может быть раньше даты приёма')]);
         }
-        $old = $employee->only(array_keys($validated));
-        $employee->update($validated);
+        $historyFields = ['department_id', 'position_id', 'work_schedule_id', 'status', 'employment_type'];
+        $metaFields = ['event_id', 'order_no', 'reason', 'effective_from'];
+        $historyAttributes = array_intersect_key($validated, array_flip($historyFields));
+        $plainAttributes = array_diff_key($validated, array_flip([...$historyFields, ...$metaFields]));
 
-        $this->audit->log($request->user(), 'employee.updated', 'employee', $employee->id, $old, $validated);
+        $old = $employee->only(array_keys($plainAttributes));
+        $this->history->applyChanges($employee, $historyAttributes, $request->user(), array_intersect_key($validated, array_flip($metaFields)));
+        if ($plainAttributes !== []) {
+            $employee->update($plainAttributes);
+        }
+
+        $this->audit->log($request->user(), 'employee.updated', 'employee', $employee->id, $old, $plainAttributes);
 
         return redirect()->route('employees.show', $employee)->with('status', __('Профиль обновлён'));
     }

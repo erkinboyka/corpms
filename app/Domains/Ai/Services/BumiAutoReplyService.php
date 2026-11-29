@@ -85,7 +85,7 @@ class BumiAutoReplyService
     }
 
     /**
-     * @param array<int, array{title: string, content: string, source: string}> $context
+     * @param  array<int, array{title: string, content: string, source: string}>  $context
      */
     protected function systemPrompt(BumiAgent $agent, string $question, array $context = []): string
     {
@@ -140,7 +140,7 @@ class BumiAutoReplyService
     }
 
     /**
-     * @param array<int, array{title: string, content: string, source: string}> $context
+     * @param  array<int, array{title: string, content: string, source: string}>  $context
      * @return array{reply: string, source: string, source_label: string, source_title: string}
      */
     protected function localReply(BumiAgent $agent, string $question, array $context = []): array
