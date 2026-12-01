@@ -64,14 +64,14 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __('Номер или клиент…') }}" aria-label="{{ __('Поиск предложений') }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" data-auto-submit>
         <option value="open" @selected($status === 'open')>{{ __('Открытые') }}</option>
         <option value="all" @selected($status === 'all')>{{ __('Все') }}</option>
         @foreach ($statuses as $statusCase)
             <option value="{{ $statusCase->value }}" @selected($status === $statusCase->value)>{{ $crm_label('sales_quote_status', $statusCase->value) }}</option>
         @endforeach
     </select>
-    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" onchange="this.form.submit()">
+    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" data-auto-submit>
         @foreach ([10, 25, 50, 100] as $perPage)
             <option value="{{ $perPage }}" @selected((int) $quotes->perPage() === $perPage)>{{ $perPage }} {{ __('записей') }}</option>
         @endforeach
@@ -240,7 +240,7 @@
         <div class="col-md-1"><button type="button" class="btn btn-ghost-danger" data-quote-remove-row><i class="ti ti-trash"></i></button></div>
     </div>
 </template>
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     const root = document.querySelector('[data-quote-items]');
     const template = document.querySelector('[data-quote-item-template]');

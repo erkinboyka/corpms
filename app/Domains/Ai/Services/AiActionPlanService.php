@@ -28,11 +28,6 @@ use Illuminate\Support\Facades\DB;
  */
 class AiActionPlanService
 {
-    /** Инструменты, которые разрешено исполнять через AI Actions. */
-    public const TOOL_PERMISSIONS = [
-        'create_task' => 'tasks.create',
-    ];
-
     /** Явно запрещённые инструменты: деньги, подписи, доставка, CRM, webhooks. */
     public const DANGEROUS_TOOLS = [
         'sign_document', 'send_email', 'send_telegram', 'create_payment', 'pay_invoice',
@@ -44,6 +39,9 @@ class AiActionPlanService
         protected AuditService $audit,
         protected AuditArgumentRedactor $redactor,
         protected NotificationService $notifications,
+        protected AiToolRegistry $tools,
+        protected AiPolicyEngine $policy,
+        protected AiContextBuilder $contextBuilder,
     ) {}
 
     /**
@@ -472,12 +470,18 @@ class AiActionPlanService
 
     public function permissionFor(string $tool): ?string
     {
-        return self::TOOL_PERMISSIONS[$tool] ?? null;
+        $permission = $this->tools->contract($tool)['permission'] ?? null;
+
+        return is_string($permission) && $permission !== '' ? $permission : null;
     }
 
     public function isExecutableTool(string $tool): bool
     {
-        return array_key_exists($tool, self::TOOL_PERMISSIONS)
+        $contract = $this->tools->contract($tool);
+
+        return $contract !== null
+            && ($contract['confirmation'] ?? null) === 'action_plan'
+            && ($contract['idempotency'] ?? null) === 'required'
             && ! in_array($tool, self::DANGEROUS_TOOLS, true);
     }
 
@@ -602,9 +606,15 @@ class AiActionPlanService
             $args['assignee'] = $exists ? $assigneeId : null;
         }
 
+        $tool = 'create_task';
+        $contract = $this->tools->contract($tool);
+        if ($contract === null || ! $this->policy->decide($this->contextBuilder->build($author, 'ai.action_plan'), $author, $contract)->allowed) {
+            return null;
+        }
+
         return [
-            'tool' => 'create_task',
-            'permission' => $this->permissionFor('create_task'),
+            'tool' => $tool,
+            'permission' => $this->permissionFor($tool),
             'args' => $args,
         ];
     }

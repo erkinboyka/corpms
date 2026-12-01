@@ -44,14 +44,14 @@
 </div>
 
 <form method="get" class="crm-toolbar">
-    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" onchange="this.form.submit()">
-    <select name="direction" class="form-select" aria-label="{{ __("Направление") }}" onchange="this.form.submit()">
+    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" data-auto-submit>
+    <select name="direction" class="form-select" aria-label="{{ __("Направление") }}" data-auto-submit>
         <option value="">{{ __('Все направления') }}</option>
         @foreach ($directions as $directionOption)
             <option value="{{ $directionOption->value }}" @selected($direction === $directionOption->value)>{{ $crm_label('fin_direction', $directionOption->value) }}</option>
         @endforeach
     </select>
-    <select name="account" class="form-select" aria-label="{{ __("Счёт") }}" onchange="this.form.submit()">
+    <select name="account" class="form-select" aria-label="{{ __("Счёт") }}" data-auto-submit>
         <option value="">{{ __('Все счета') }}</option>
         @foreach ($accounts as $account)
             <option value="{{ $account->id }}" @selected((string) $accountFilter === (string) $account->id)>{{ $account->name }}</option>

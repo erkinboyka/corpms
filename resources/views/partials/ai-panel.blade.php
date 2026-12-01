@@ -114,6 +114,7 @@
         <form class="bm-mini-compose" id="ai-form" method="post" action="{{ route('bumi.ask') }}" autocomplete="off"
               data-message-url="{{ route('bumi.ask') }}">
             @csrf
+            @if(is_string($aiPageContext ?? null))<input type="hidden" name="ai_context" value="{{ $aiPageContext }}">@endif
             @if($biMode)<input type="hidden" name="instruction" value="">@endif
             @if($tutorLesson instanceof \App\Models\LmsLesson)
                 <input type="hidden" name="lesson_id" value="{{ $tutorLesson->id }}">

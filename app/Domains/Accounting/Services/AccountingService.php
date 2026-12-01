@@ -190,10 +190,14 @@ class AccountingService
             ->pluck('finance_transaction_id')
             ->all();
 
+        // Cast date may be persisted as a midnight datetime; keep the final
+        // day of the period inclusive (SQLite/local installs).
+        $inclusiveTo = $to !== null ? $to.' 23:59:59' : null;
+
         $transactions = FinTransaction::query()
             ->where('company_id', $companyId)
             ->when($from !== null, static fn ($query) => $query->where('occurred_at', '>=', $from))
-            ->when($to !== null, static fn ($query) => $query->where('occurred_at', '<=', $to))
+            ->when($inclusiveTo !== null, static fn ($query) => $query->where('occurred_at', '<=', $inclusiveTo))
             ->whereNotIn('id', $existing)
             ->orderBy('occurred_at')
             ->orderBy('id')
@@ -283,7 +287,9 @@ class AccountingService
         $turnovers = AccEntryLine::query()
             ->join('acc_entries', 'acc_entries.id', '=', 'acc_entry_lines.entry_id')
             ->where('acc_entries.company_id', $companyId)
-            ->whereBetween('acc_entries.entry_date', [$from, $to])
+            // SQLite/Eloquent may persist a cast date as midnight datetime;
+            // a plain Y-m-d upper bound otherwise drops the final day.
+            ->whereBetween('acc_entries.entry_date', [$from, $to.' 23:59:59'])
             ->groupBy('acc_entry_lines.account_id')
             ->selectRaw('acc_entry_lines.account_id as account_id, SUM(acc_entry_lines.debit) as debit_sum, SUM(acc_entry_lines.credit) as credit_sum')
             ->get()

@@ -49,7 +49,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Название, контакт, телефон…") }}" aria-label="{{ __("Поиск лидов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="open" @selected($status === 'open')>{{ __('В работе') }} ({{ $metrics['leads_open'] }})</option>
         <option value="new" @selected($status === 'new')>{{ __('Новые') }} ({{ $counts['new'] ?? 0 }})</option>
         <option value="qualified" @selected($status === 'qualified')>{{ __('Квалифицированы') }} ({{ $counts['qualified'] ?? 0 }})</option>
@@ -57,7 +57,7 @@
         <option value="lost" @selected($status === 'lost')>{{ __('Потеряны') }} ({{ $counts['lost'] ?? 0 }})</option>
         <option value="all" @selected($status === 'all')>{{ __('Все') }}</option>
     </select>
-    <select name="source" class="form-select" aria-label="{{ __("Источник") }}" onchange="this.form.submit()">
+    <select name="source" class="form-select" aria-label="{{ __("Источник") }}" data-auto-submit>
         <option value="">{{ __('Любой источник') }}</option>
         @foreach ($sources as $sourceOption)
             <option value="{{ $sourceOption->value }}" @selected($source === $sourceOption->value)>{{ $crm_label('crm_lead_source', $sourceOption->value) }}</option>

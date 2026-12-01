@@ -83,7 +83,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ request('q') }}" placeholder="{{ __('Номер или тема…') }}" aria-label="{{ __('Поиск тикетов') }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         <option value="open" @selected(request('status') === 'open')>{{ __('Открытые') }}</option>
         @foreach ($statuses as $status)
@@ -91,7 +91,7 @@
             <option value="{{ $status->value }}" @selected(request('status') === $status->value)>{{ $statusLabels[$status->value] ?? $status->value }}</option>
         @endforeach
     </select>
-    <select name="priority" class="form-select" aria-label="{{ __('Приоритет') }}" onchange="this.form.submit()">
+    <select name="priority" class="form-select" aria-label="{{ __('Приоритет') }}" data-auto-submit>
         <option value="">{{ __('Любой приоритет') }}</option>
         @foreach ($priorities as $priority)
             <option value="{{ $priority->value }}" @selected(request('priority') === $priority->value)>{{ $priorityLabels[$priority->value] ?? $priority->value }}</option>

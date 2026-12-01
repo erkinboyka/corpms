@@ -49,7 +49,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Название, ИНН, телефон, e-mail…") }}" aria-label="{{ __("Поиск клиентов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="active" @selected($status === 'active')>{{ __('Активные') }}</option>
         <option value="archived" @selected($status === 'archived')>{{ __('Архив') }}</option>
         <option value="all" @selected($status === 'all')>{{ __('Все') }}</option>

@@ -40,7 +40,7 @@ class AiProviderService
     }
 
     /**
-     * @return array{provider_id: ?int, provider_name: string, base_url: string, api_key: string, model: string, image_model: string, embedding_model: string, timeout: int}
+     * @return array{provider_id: ?int, provider_name: string, base_url: string, api_key: string, model: string, image_model: string, embedding_model: string, timeout: int, data_classification_ceiling: string, is_local: bool}
      */
     public function credentials(?string $preferredModel = null): array
     {
@@ -72,6 +72,8 @@ class AiProviderService
                     ?: $this->settings->get('corpms.ai.embeddings_model')
                     ?: config('corpms.ai.embeddings_model', '')),
                 'timeout' => max(5, (int) ($this->settings->get('corpms.ai.timeout') ?: 30)),
+                'data_classification_ceiling' => 'internal',
+                'is_local' => false,
             ];
         }
 
@@ -88,6 +90,8 @@ class AiProviderService
             'image_model' => (string) ($provider->image_model ?: $this->settings->get('corpms.ai.image_model')),
             'embedding_model' => (string) ($provider->embedding_model ?: $this->settings->get('corpms.ai.embedding_model') ?: config('corpms.ai.embeddings_model', '')),
             'timeout' => max(5, (int) ($provider->timeout ?: $this->settings->get('corpms.ai.timeout') ?: 30)),
+            'data_classification_ceiling' => $provider->dataClassificationCeiling(),
+            'is_local' => (bool) $provider->is_local,
         ];
     }
 
@@ -151,6 +155,8 @@ class AiProviderService
                     'default_model' => $default,
                     'image_model' => trim((string) ($row['image_model'] ?? '')),
                     'embedding_model' => trim((string) ($row['embedding_model'] ?? '')),
+                    'data_classification_ceiling' => $this->dataClassificationCeiling((string) ($row['data_classification_ceiling'] ?? 'internal')),
+                    'is_local' => (bool) ($row['is_local'] ?? false),
                     'timeout' => max(5, min(300, (int) ($row['timeout'] ?? 30))),
                     'is_active' => false,
                 ];
@@ -213,6 +219,8 @@ class AiProviderService
             'default_model' => $provider->default_model,
             'image_model' => $provider->image_model,
             'embedding_model' => $provider->embedding_model,
+            'data_classification_ceiling' => $provider->dataClassificationCeiling(),
+            'is_local' => (bool) $provider->is_local,
             'timeout' => (int) $provider->timeout,
             'is_active' => (bool) $provider->is_active,
         ], $providers));
@@ -232,6 +240,13 @@ class AiProviderService
     protected function validModel(string $model): bool
     {
         return preg_match('/^[A-Za-z0-9._:\/-]{1,120}$/', $model) === 1;
+    }
+
+    protected function dataClassificationCeiling(string $value): string
+    {
+        return in_array($value, ['public', 'internal', 'confidential', 'restricted'], true)
+            ? $value
+            : 'internal';
     }
 
     /** @return Builder<AiProvider> */

@@ -19,6 +19,7 @@ class AiProvider extends Model
         'models' => 'array',
         'timeout' => 'integer',
         'is_active' => 'boolean',
+        'is_local' => 'boolean',
     ];
 
     /** Ключ в БД хранится зашифрованно, как и corpms.ai.api_key. */
@@ -50,5 +51,14 @@ class AiProvider extends Model
     public function maskedKey(): string
     {
         return $this->api_key ? '••••••' : '';
+    }
+
+    public function dataClassificationCeiling(): string
+    {
+        $value = (string) $this->data_classification_ceiling;
+
+        return in_array($value, ['public', 'internal', 'confidential', 'restricted'], true)
+            ? $value
+            : 'internal';
     }
 }

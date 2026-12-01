@@ -21,7 +21,7 @@
                         <button class="btn btn-primary"><i class="ti ti-player-play me-1"></i>{{ __('Выполнить шаги') }}</button>
                     </form>
                     <form method="post" action="{{ route('onboarding.flows.revoke', $flow) }}" class="d-inline"
-                          onsubmit="return confirm('{{ __('Отозвать доступы, выданные этим потоком?') }}')">@csrf
+                          data-confirm="{{ __('Отозвать доступы, выданные этим потоком?') }}">@csrf
                         <button class="btn btn-ghost-danger">{{ __('Отозвать доступы') }}</button>
                     </form>
                 @endif

@@ -58,7 +58,9 @@ class FinTransactionController extends Controller
         $transactions = FinTransaction::query()
             ->where('company_id', $companyId)
             ->with(['account', 'category', 'project', 'creator'])
-            ->whereBetween('occurred_at', [$start, $end])
+            // Include transactions stored as midnight datetime on the last day
+            // of the selected month (notably SQLite test and local installs).
+            ->whereBetween('occurred_at', [$start, $end.' 23:59:59'])
             ->when(in_array($direction, ['income', 'expense'], true), static fn ($query) => $query->where('direction', $direction))
             ->when(is_numeric($accountId), static fn ($query) => $query->where('account_id', (int) $accountId))
             ->orderByDesc('occurred_at')

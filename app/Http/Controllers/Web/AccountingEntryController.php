@@ -48,10 +48,13 @@ class AccountingEntryController extends Controller
 
         $from = $month.'-01';
         $to = CarbonImmutable::createFromFormat('Y-m-d', $from)->endOfMonth()->toDateString();
+        // SQLite/Eloquent may persist a cast date as midnight datetime;
+        // keep the final day of the month inclusive.
+        $toInclusive = $to.' 23:59:59';
 
         $entries = AccEntry::query()
             ->where('company_id', $companyId)
-            ->whereBetween('entry_date', [$from, $to])
+            ->whereBetween('entry_date', [$from, $toInclusive])
             ->with(['lines.account', 'creator'])
             ->withCount('lines')
             ->orderByDesc('entry_date')
@@ -65,7 +68,7 @@ class AccountingEntryController extends Controller
                 ->where('company_id', $companyId)
                 ->whereNotNull('finance_transaction_id')
                 ->select('finance_transaction_id'))
-            ->whereBetween('occurred_at', [$from, $to])
+            ->whereBetween('occurred_at', [$from, $toInclusive])
             ->count();
 
         return view('accounting.entries.index', [
@@ -75,13 +78,13 @@ class AccountingEntryController extends Controller
             'withoutEntry' => $withoutEntry,
             'financePosted' => AccEntry::query()
                 ->where('company_id', $companyId)
-                ->whereBetween('entry_date', [$from, $to])
+                ->whereBetween('entry_date', [$from, $toInclusive])
                 ->where('source', AccEntrySource::Finance->value)
                 ->count(),
             'turnover' => (float) AccEntryLine::query()
                 ->join('acc_entries', 'acc_entries.id', '=', 'acc_entry_lines.entry_id')
                 ->where('acc_entries.company_id', $companyId)
-                ->whereBetween('acc_entries.entry_date', [$from, $to])
+                ->whereBetween('acc_entries.entry_date', [$from, $toInclusive])
                 ->sum('acc_entry_lines.debit'),
             'canManage' => $this->permissions->check($request->user(), 'accounting.manage'),
         ]);

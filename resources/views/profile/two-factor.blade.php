@@ -107,7 +107,7 @@
 </div>
 
 @if (! $user->two_factor_confirmed_at)
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         /* http://corpms.local не является secure context — navigator.clipboard
            там недоступен. Всегда есть запасной путь через execCommand. */

@@ -530,7 +530,7 @@
 @endif
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     /* ===== Подсказка-флоу над таблицей (онбординг) ===== */
     .bio-flow {
         display: flex;
@@ -794,7 +794,7 @@
 @endpush
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         function initDeviceWizard() {
             var modal = document.getElementById('registerDevice');

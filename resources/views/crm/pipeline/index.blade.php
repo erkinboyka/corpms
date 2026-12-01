@@ -540,7 +540,7 @@
     @endforeach
 @endcan
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     const form = document.querySelector('[data-transition-form]');
     if (!form) return;

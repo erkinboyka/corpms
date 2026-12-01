@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Web;
 
+use App\Domains\Ai\Services\AiPageContextService;
 use App\Domains\Ai\Services\AiPanelService;
 use App\Domains\Ai\Services\BumiPersonaService;
 use App\Domains\Ai\Services\BumiTutorService;
@@ -27,6 +28,7 @@ class BumiChatController extends Controller
 {
     public function __construct(
         protected AiPanelService $panel,
+        protected AiPageContextService $pageContexts,
         protected BumiTutorService $tutor,
         protected BumiPersonaService $persona,
         protected LmsService $lms,
@@ -42,6 +44,7 @@ class BumiChatController extends Controller
             'question' => ['required', 'string', 'min:3', 'max:2000'],
             'lesson_id' => ['sometimes', 'integer', 'min:1'],
             'mode' => ['sometimes', 'string', 'in:explain,hint,check'],
+            'ai_context' => ['nullable', 'string', 'max:2048'],
         ]);
 
         $lessonId = (int) ($validated['lesson_id'] ?? 0);
@@ -85,7 +88,11 @@ class BumiChatController extends Controller
 
         abort_unless($this->permissions->check($request->user(), 'analytics.ai.use'), 403);
 
-        $payload = $this->panel->respond($me, (string) $validated['question']);
+        $payload = $this->panel->respond(
+            $me,
+            (string) $validated['question'],
+            $this->pageContexts->resolve($validated['ai_context'] ?? null, $me),
+        );
         $reaction = $this->persona->forAnswer($payload);
 
         return $this->json(

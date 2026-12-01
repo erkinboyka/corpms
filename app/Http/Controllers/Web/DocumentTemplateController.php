@@ -8,6 +8,8 @@ use App\Domains\Audit\Services\AuditService;
 use App\Domains\Documents\Services\DocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\DocumentCategory;
+use App\Models\DocumentFolder;
+use App\Models\DocumentTag;
 use App\Models\DocumentTemplate;
 use App\Models\DocumentWorkflow;
 use App\Support\PermissionService;
@@ -43,6 +45,17 @@ class DocumentTemplateController extends Controller
             ->limit(100)
             ->get();
 
+        $folders = DocumentFolder::query()
+            ->where('company_id', $me->company_id)
+            ->withCount('documents')
+            ->orderBy('name')
+            ->get();
+        $tags = DocumentTag::query()
+            ->where('company_id', $me->company_id)
+            ->withCount('documents')
+            ->orderBy('name')
+            ->get();
+
         return view('documents.templates', [
             'categories' => $categories,
             'templates' => $templates,
@@ -54,6 +67,8 @@ class DocumentTemplateController extends Controller
             'canManageTemplates' => $this->permissions->check($request->user(), 'documents.templates.manage'),
             'canManageCategories' => $this->permissions->check($request->user(), 'documents.categories.manage'),
             'canCreate' => $this->permissions->check($request->user(), 'documents.create'),
+            'folders' => $folders,
+            'tags' => $tags,
         ]);
     }
 

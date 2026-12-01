@@ -69,7 +69,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Сделка или клиент…") }}" aria-label="{{ __("Поиск сделок") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="owner" class="form-select" aria-label="{{ __("Ответственный") }}" onchange="this.form.submit()">
+    <select name="owner" class="form-select" aria-label="{{ __("Ответственный") }}" data-auto-submit>
         <option value="">{{ __('Все ответственные') }}</option>
         @foreach ($employees as $employee)
             <option value="{{ $employee->id }}" @selected((string) $ownerFilter === (string) $employee->id)>{{ $employee->last_name }} {{ $employee->first_name }}</option>
@@ -124,7 +124,7 @@
                     @can('checkBoxPermission', 'crm.deals.manage@company')
                     <form method="post" action="{{ route('crm.deals.move', $deal) }}" class="mt-2">
                         @csrf
-                        <select name="stage" class="form-select form-select-sm" aria-label="{{ __('Стадия сделки') }} «{{ $deal->title }}»" onchange="this.form.submit()">
+                        <select name="stage" class="form-select form-select-sm" aria-label="{{ __('Стадия сделки') }} «{{ $deal->title }}»" data-auto-submit>
                             @foreach ($stages as $option)
                                 <option value="{{ $option->code }}" @selected(($deal->pipelineStage?->code ?? $deal->stage?->value) === $option->code)>{{ $option->name }}</option>
                             @endforeach

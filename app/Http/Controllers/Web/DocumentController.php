@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Documents\Services\DocumentExportService;
 use App\Domains\Documents\Services\DocumentService;
 use App\Domains\Documents\Services\SignatureService;
 use App\Domains\Workflow\WorkflowEngine;
 use App\Http\Controllers\Controller;
+use App\Models\CrmClient;
+use App\Models\CrmDeal;
 use App\Models\Document;
+use App\Models\DocumentFolder;
 use App\Models\DocumentSignature;
 use App\Models\DocumentSignatureRequest;
+use App\Models\DocumentTag;
 use App\Models\DocumentVersion;
 use App\Models\Employee;
+use App\Models\Project;
 use App\Models\QrToken;
 use App\Shared\Enums\DocumentType;
 use App\Support\EntityPhotoService;
@@ -44,6 +50,7 @@ class DocumentController extends Controller
         protected PermissionService $permissions,
         protected AuditService $audit,
         protected WorkflowEngine $engine,
+        protected DocumentExportService $exporter,
     ) {}
 
     /* -------------------- списки -------------------- */
@@ -60,7 +67,9 @@ class DocumentController extends Controller
 
         // межтенантная изоляция: список только своей компании (company-scope
         // подразумевает «вся своя компания», а не «все компании»)
-        $query = Document::query()->where('company_id', $me->company_id)->with(['category', 'author']);
+        $query = Document::query()
+            ->where('company_id', $me->company_id)
+            ->with(['category', 'author', 'folder', 'tags', 'project', 'crmClient']);
 
         if ($scope->value === 'own') {
             $query->where(function ($q) use ($me) {
@@ -76,6 +85,17 @@ class DocumentController extends Controller
 
         if ($status = $request->input('status')) {
             $query->where('status', $status);
+        }
+
+        // DOC-02: фильтры по папке и тегу (значения — только из своей компании)
+        $folderFilter = $request->integer('folder');
+        if ($folderFilter > 0) {
+            $query->where('folder_id', $folderFilter);
+        }
+
+        $tagFilter = $request->integer('tag');
+        if ($tagFilter > 0) {
+            $query->whereHas('tags', fn ($q) => $q->where('document_tags.id', $tagFilter));
         }
 
         // Поиск по номеру/названию/регномеру (в рамках своей компании и scope)
@@ -115,7 +135,20 @@ class DocumentController extends Controller
         $documents = $query->orderByDesc('id')->paginate(25)->withQueryString();
         $statuses = ['draft', 'submitted', 'review', 'revision', 'approved', 'signing', 'signed', 'registered', 'archived'];
 
-        return view('documents.index', compact('documents', 'statuses', 'status', 'metrics', 'search'));
+        $folders = DocumentFolder::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'color']);
+        $tags = DocumentTag::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'color']);
+        $canOrganize = $this->permissions->check($request->user(), 'documents.edit');
+
+        return view('documents.index', compact(
+            'documents', 'statuses', 'status', 'metrics', 'search',
+            'folders', 'tags', 'folderFilter', 'tagFilter', 'canOrganize',
+        ));
     }
 
     public function mine(Request $request): View
@@ -130,6 +163,7 @@ class DocumentController extends Controller
         $document->load([
             'category', 'author', 'versions.createdBy', 'workflowState.workflow',
             'approvals.approver', 'signatureRequests.signer',
+            'folder', 'tags', 'crmClient', 'crmDeal', 'project',
         ]);
 
         $me = $request->user()->employee;
@@ -172,10 +206,36 @@ class DocumentController extends Controller
         // единый журнал переходов статусной машины (Этап B)
         $history = $this->engine->history(WorkflowEngine::SUBJECT_DOCUMENT, $document->id);
 
+        $canOrganize = $this->permissions->check($request->user(), 'documents.edit');
+        $folders = DocumentFolder::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'color']);
+        $tags = DocumentTag::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'color']);
+        $crmClients = CrmClient::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->limit(200)
+            ->get(['id', 'name']);
+        $crmDeals = CrmDeal::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('title')
+            ->limit(200)
+            ->get(['id', 'client_id', 'title']);
+        $projects = Project::query()
+            ->where('company_id', $me->company_id)
+            ->orderBy('name')
+            ->limit(200)
+            ->get(['id', 'code', 'name']);
+
         return view('documents.show', compact(
             'document', 'canSubmit', 'canDecide', 'canRegister', 'canRequestSignature',
             'canSign', 'canArchive', 'canVerify', 'canRevoke', 'mySignatureRequest', 'signatures', 'employees', 'me',
             'canViewSignatures', 'history',
+            'canOrganize', 'folders', 'tags', 'crmClients', 'crmDeals', 'projects',
         ));
     }
 
@@ -525,6 +585,41 @@ class DocumentController extends Controller
      * Scope-ограничение просмотра документа (own / department).
      * company-scope — без дополнительных ограничений (tenant уже проверен).
      */
+    /** DOC-02: экспорт документа в DOCX (таблица полей + тело). */
+    public function exportDocx(Request $request, Document $document): StreamedResponse
+    {
+        $me = $request->user()->employee;
+        if ($me === null) {
+            abort(403, __('Нет карточки сотрудника'));
+        }
+        TenantGuard::ensureDocument($document, $me);
+
+        $bytes = $this->exporter->buildDocx($document);
+        $filename = 'document-'.$document->document_number.'.docx';
+
+        return response()->streamDownload(
+            static function () use ($bytes): void {
+                echo $bytes;
+            },
+            $filename,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        );
+    }
+
+    /** DOC-02: печатная версия (сохраняется как PDF через печать браузера). */
+    public function printView(Request $request, Document $document): View
+    {
+        $me = $request->user()->employee;
+        if ($me === null) {
+            abort(403, __('Нет карточки сотрудника'));
+        }
+        TenantGuard::ensureDocument($document, $me);
+
+        $document->load(['category', 'author', 'folder', 'tags', 'crmClient', 'crmDeal', 'project']);
+
+        return view('documents.print', compact('document'));
+    }
+
     protected function ensureVisible(Request $request, Document $document, Employee $me): void
     {
         $scope = $this->permissions->can($request->user(), 'documents.view');

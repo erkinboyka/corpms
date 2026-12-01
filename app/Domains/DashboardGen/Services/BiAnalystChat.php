@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\DashboardGen\Services;
 
+use App\Domains\Ai\DTO\AiExecutionContext;
+use App\Domains\Ai\Services\AiContextBuilder;
 use App\Domains\Ai\Services\AiToolRegistry;
 use App\Domains\Audit\Services\AuditService;
 use App\Models\BiChatMessage;
@@ -34,6 +36,7 @@ class BiAnalystChat
         private readonly AuditService $audit,
         private readonly SchemaInspector $schemaInspector,
         private readonly WidgetCatalog $catalog,
+        private readonly AiContextBuilder $contextBuilder,
     ) {}
 
     /**
@@ -67,7 +70,8 @@ class BiAnalystChat
             'content' => $question,
         ]);
 
-        $tools = $this->tools->toolsFor($asker, 'bi');
+        $executionContext = $this->executionContext($asker, $dashboard);
+        $tools = $this->tools->toolsFor($asker, 'bi', $executionContext);
         $schema = $this->schemaInspector->schema((array) config('dashboard_gen.tables', []));
 
         $messages = [
@@ -108,7 +112,7 @@ class BiAnalystChat
                     $name = (string) ($call['function']['name'] ?? '');
                     $decoded = json_decode((string) ($call['function']['arguments'] ?? '{}'), true);
                     $arguments = is_array($decoded) ? $decoded : [];
-                    $result = $this->tools->execute($asker, $name, $arguments, $context);
+                    $result = $this->tools->execute($asker, $name, $arguments, $context, $executionContext);
                     $pending = is_array($result['result'] ?? null)
                         && ($result['result']['needs_confirmation'] ?? false) === true;
 
@@ -267,6 +271,7 @@ class BiAnalystChat
             }
 
             $context = new BiToolContext($dashboard);
+            $executionContext = $this->executionContext($asker, $dashboard);
             foreach ($proposals as $proposal) {
                 if (is_array($proposal)) {
                     $context->approve((string) ($proposal['fingerprint'] ?? ''));
@@ -281,7 +286,7 @@ class BiAnalystChat
 
                 $tool = (string) ($proposal['tool'] ?? '');
                 $args = is_array($proposal['args'] ?? null) ? $proposal['args'] : [];
-                $result = $this->tools->execute($asker, $tool, $args, $context);
+                $result = $this->tools->execute($asker, $tool, $args, $context, $executionContext);
                 $effects[] = [
                     'tool' => $tool,
                     'ok' => $result['ok'],
@@ -379,6 +384,12 @@ class BiAnalystChat
 
             return ['message' => 'Изменения Bumi отменены.', 'refresh' => true];
         });
+    }
+
+    /** Context is derived from the authorized route model, never from LLM arguments. */
+    private function executionContext(Employee $asker, BiDashboard $dashboard): AiExecutionContext
+    {
+        return $this->contextBuilder->build($asker, 'bi.dashboard', 'bi_dashboard', (int) $dashboard->id);
     }
 
     /** @param array<string, mixed> $undo */

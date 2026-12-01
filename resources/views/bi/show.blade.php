@@ -82,7 +82,7 @@
 @endif
 
 <form method="get" class="crm-toolbar">
-    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" onchange="this.form.submit()">
+    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" data-auto-submit>
     <button class="btn btn-ghost-secondary"><i class="ti ti-calendar me-1"></i>{{ __('Показать месяц') }}</button>
 </form>
 
@@ -384,7 +384,7 @@
 <script src="/assets/js/bi-widgets.js?v=4"></script>
 <script src="/assets/js/bumi-runner.js?v=10"></script>
 <script src="/assets/js/bumi-bi-panel.js?v=7"></script>
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     var families = @json($widgetFamilies);
 

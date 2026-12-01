@@ -209,7 +209,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     'use strict';
     var modal = document.getElementById('newWorkflow');
@@ -388,7 +388,7 @@
     showPane(1);
 })();
 </script>
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     .crm-steps { display: flex; gap: .5rem; list-style: none; padding: 0; margin: 0; }
     .crm-steps .nav-link {
         display: inline-flex; align-items: center; gap: .45rem;
@@ -436,7 +436,7 @@
 @endsection
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     /* ===== Карточка маршрута: заголовок, категории, нумерованные шаги ===== */
     .wf-card__title { font-size: 15px; font-weight: 700; margin: 0; }
     .wf-card__cats { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 12px; }

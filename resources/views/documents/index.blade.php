@@ -60,10 +60,22 @@
         <input type="text" name="q" value="{{ $search }}" class="form-control crm-search-input" placeholder="{{ __("Поиск по названию или номеру") }}" aria-label="{{ __("Поиск документов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         @foreach ($statuses as $s)
             <option value="{{ $s }}" @selected($status === $s)>{{ $crm_label('document_status', $s) }}</option>
+        @endforeach
+    </select>
+    <select name="folder" class="form-select" aria-label="{{ __("Папка") }}" data-auto-submit>
+        <option value="">{{ __('Все папки') }}</option>
+        @foreach (($folders ?? collect()) as $folder)
+            <option value="{{ $folder->id }}" @selected((int) ($folderFilter ?? 0) === (int) $folder->id)>{{ $folder->name }}</option>
+        @endforeach
+    </select>
+    <select name="tag" class="form-select" aria-label="{{ __("Тег") }}" data-auto-submit>
+        <option value="">{{ __('Все теги') }}</option>
+        @foreach (($tags ?? collect()) as $tag)
+            <option value="{{ $tag->id }}" @selected((int) ($tagFilter ?? 0) === (int) $tag->id)>{{ $tag->name }}</option>
         @endforeach
     </select>
     <button class="btn btn-primary">{{ __('Найти') }}</button>
@@ -91,6 +103,10 @@
                                     </a>
                                     <div class="crm-table__sub">
                                         {{ $document->category?->name ?? __('без категории') }}
+                                        @if ($document->folder) · <i class="ti ti-folder"></i> {{ $document->folder->name }}@endif
+                                        @foreach ($document->tags as $tag)
+                                            <span class="crm-chip crm-chip--grey ms-1" style="@if($tag->color)background:{{ $tag->color }}20;color:{{ $tag->color }}@endif">{{ $tag->name }}</span>
+                                        @endforeach
                                         @if ($document->reg_number) · {{ __('рег') }}. {{ $document->reg_number }}@endif
                                     </div>
                                 </td>

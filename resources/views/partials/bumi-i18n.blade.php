@@ -16,7 +16,7 @@
         $bumiUiMap[$bumiUiKey] = __($bumiUiLine);
     }
 @endphp
-<script type="application/json" id="bumi-i18n">{!! json_encode([
+<script nonce="{{ $cspNonce ?? '' }}" type="application/json" id="bumi-i18n">{!! json_encode([
     'lines' => $bumiLineMap,
     'moods' => $bumiMoodMap,
     'ui' => $bumiUiMap,

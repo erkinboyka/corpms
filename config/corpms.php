@@ -132,6 +132,8 @@ return [
         // согласование и исполнение запрещены, даже если шаг уже в очереди.
         'action_ttl_minutes' => env('AI_ACTION_TTL_MINUTES', 60),
         'action_retry_seconds' => env('AI_ACTION_RETRY_SECONDS', 30),
+        // Redacted history is still personal data and must not be retained forever.
+        'history_retention_days' => max(1, (int) env('AI_HISTORY_RETENTION_DAYS', 30)),
         // D4 (RAG): модель OpenAI-совместимого /embeddings; пусто — RAG
         // работает в keyword-режиме без векторного поиска
         'embeddings_model' => env('AI_EMBEDDING_MODEL') ?: env('AI_EMBEDDINGS_MODEL', 'text-embedding-3-small'),

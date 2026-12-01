@@ -4,7 +4,7 @@
 @section('title', $document->title)
 
 @push('styles')
-    <style>
+    <style nonce="{{ $cspNonce ?? '' }}">
         .signature-qr-panel { border: 1px dashed var(--tblr-primary, #206bc4); border-radius: 12px; padding: 14px; background: var(--tblr-bg-surface-secondary, rgba(32, 107, 196, .04)); }
         .signature-qr-panel svg { max-width: 100%; height: auto; background: #fff; border-radius: 8px; padding: 6px; }
         .signature-qr-quick__icon {
@@ -75,6 +75,8 @@
                 </div>
             </div>
             <div class="d-flex gap-2 d-print-none">
+                <a class="btn btn-ghost-secondary" href="{{ route('documents.export.docx', $document) }}"><i class="ti ti-file-type-doc me-1"></i>{{ __('DOCX') }}</a>
+                <a class="btn btn-ghost-secondary" href="{{ route('documents.print', $document) }}" target="_blank"><i class="ti ti-printer me-1"></i>{{ __('Печать/PDF') }}</a>
                 <a class="btn btn-ghost-secondary" href="{{ route('documents.index') }}"><i class="ti ti-arrow-left me-1"></i>{{ __('К документам') }}</a>
             </div>
         </div>
@@ -256,6 +258,80 @@
     {{-- ===== Контекстная колонка ===== --}}
     <div class="col-lg-5">
         <div class="crm-form__section">
+            <h3>{{ __('Организация') }}</h3>
+            <div class="crm-form__desc">{{ __('Папка, теги и связи с CRM/проектом') }}</div>
+            @if ($document->folder || $document->tags->isNotEmpty() || $document->crmClient || $document->crmDeal || $document->project)
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                    @if ($document->folder)
+                        <span class="crm-chip crm-chip--cyan"><i class="ti ti-folder me-1"></i>{{ $document->folder->name }}</span>
+                    @endif
+                    @foreach ($document->tags as $tag)
+                        <span class="crm-chip crm-chip--grey" style="@if($tag->color)background:{{ $tag->color }}20;color:{{ $tag->color }}@endif">{{ $tag->name }}</span>
+                    @endforeach
+                    @if ($document->crmClient)
+                        <span class="crm-chip crm-chip--green"><i class="ti ti-building me-1"></i>{{ $document->crmClient->name }}</span>
+                    @endif
+                    @if ($document->crmDeal)
+                        <span class="crm-chip crm-chip--cyan"><i class="ti ti-briefcase me-1"></i>{{ $document->crmDeal->title }}</span>
+                    @endif
+                    @if ($document->project)
+                        <span class="crm-chip crm-chip--orange"><i class="ti ti-clipboard-list me-1"></i>{{ $document->project->name }}</span>
+                    @endif
+                </div>
+            @endif
+            @if ($canOrganize ?? false)
+                <form method="post" action="{{ route('documents.organize', $document) }}" data-submit-guard>
+                    @csrf
+                    <div class="crm-form__field">
+                        <label class="form-label" for="org-folder">{{ __('Папка') }}</label>
+                        <select id="org-folder" name="folder_id" class="form-select">
+                            <option value="">{{ __('без папки') }}</option>
+                            @foreach ($folders ?? collect() as $folder)
+                                <option value="{{ $folder->id }}" @selected((int) $document->folder_id === (int) $folder->id)>{{ $folder->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="org-tags">{{ __('Теги') }}</label>
+                        <select id="org-tags" name="tag_ids[]" class="form-select" multiple size="4">
+                            @foreach ($tags ?? collect() as $tag)
+                                <option value="{{ $tag->id }}" @selected($document->tags->contains('id', $tag->id))>{{ $tag->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="org-client">{{ __('Клиент CRM') }}</label>
+                        <select id="org-client" name="crm_client_id" class="form-select">
+                            <option value="">{{ __('—') }}</option>
+                            @foreach ($crmClients ?? collect() as $client)
+                                <option value="{{ $client->id }}" @selected((int) $document->crm_client_id === (int) $client->id)>{{ $client->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="org-deal">{{ __('Сделка CRM') }}</label>
+                        <select id="org-deal" name="crm_deal_id" class="form-select">
+                            <option value="">{{ __('—') }}</option>
+                            @foreach ($crmDeals ?? collect() as $deal)
+                                <option value="{{ $deal->id }}" @selected((int) $document->crm_deal_id === (int) $deal->id)>{{ $deal->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="crm-form__field">
+                        <label class="form-label" for="org-project">{{ __('Проект') }}</label>
+                        <select id="org-project" name="project_id" class="form-select">
+                            <option value="">{{ __('—') }}</option>
+                            @foreach ($projects ?? collect() as $project)
+                                <option value="{{ $project->id }}" @selected((int) $document->project_id === (int) $project->id)>{{ $project->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button class="btn btn-primary w-100 justify-content-center"><i class="ti ti-link me-1"></i>{{ __('Сохранить связи') }}</button>
+                </form>
+            @endif
+        </div>
+
+        <div class="crm-form__section">
             <h3>{{ __('Электронная подпись') }}</h3>
             <div class="crm-form__desc">{{ __('Один QR — одна подпись. Код подтверждения придёт в уведомлении.') }}</div>
 
@@ -396,7 +472,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     document.addEventListener('click', function (event) {
         var button = event.target && event.target.closest ? event.target.closest('[data-copy-code]') : null;
         if (!button || !navigator.clipboard) { return; }

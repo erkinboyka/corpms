@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Domains\Ai\Services\AiPageContextService;
 use App\Domains\Ai\Services\BumiBriefingService;
 use App\Domains\Ai\Services\BumiPersonaService;
 use App\Domains\Ai\Services\BumiRoleService;
@@ -77,7 +78,10 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with('bumi', app(BumiPersonaService::class)->current())
                 ->with('bumiVoice', config('corpms.bumi.conversation'))
-                ->with('bumiRole', $bumiRole);
+                ->with('bumiRole', $bumiRole)
+                ->with('aiPageContext', ($employee = request()->user()?->employee) instanceof Employee
+                    ? app(AiPageContextService::class)->issueForRequest(request(), $employee)
+                    : null);
         });
 
         // Брифинг строится из уже подготовленных контроллером данных дашборда:

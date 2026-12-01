@@ -43,11 +43,11 @@
 <form method="get" class="crm-toolbar mb-3">
     <input type="hidden" name="view" value="{{ $viewMode }}" data-crm-view-input="my-schedule-view">
     <label class="form-label mb-0 me-1" for="ms-month">{{ __('Месяц') }}</label>
-    <select id="ms-month" name="month" class="form-select" onchange="this.form.submit()">
+    <select id="ms-month" name="month" class="form-select" data-auto-submit>
         @for($m=1;$m<=12;$m++)<option value="{{ $m }}" @selected($m===$month)>{{ $monthNames[$m] }}</option>@endfor
     </select>
     <label class="form-label mb-0 me-1" for="ms-year">{{ __('Год') }}</label>
-    <input id="ms-year" type="number" name="year" value="{{ $year }}" class="form-control" style="width:6.5rem" min="2020" max="2100" onchange="this.form.submit()">
+    <input id="ms-year" type="number" name="year" value="{{ $year }}" class="form-control" style="width:6.5rem" min="2020" max="2100" data-auto-submit>
 </form>
 
 @if ($schedule !== null)
@@ -227,7 +227,7 @@
     </div>
 </div>
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 document.addEventListener('DOMContentLoaded', function () {
     var input = document.querySelector('[data-crm-view-input="my-schedule-view"]');
     var container = document.querySelector('[data-crm-view-container="my-schedule-view"]');

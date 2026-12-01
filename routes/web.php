@@ -21,6 +21,7 @@ use App\Http\Controllers\Web\BackupController;
 use App\Http\Controllers\Web\BiDashboardController;
 use App\Http\Controllers\Web\BiMetricsController;
 use App\Http\Controllers\Web\BiometricController;
+use App\Http\Controllers\Web\BranchController;
 use App\Http\Controllers\Web\BumiChatController;
 use App\Http\Controllers\Web\BumiSettingsController;
 use App\Http\Controllers\Web\BumiTutorController;
@@ -36,6 +37,7 @@ use App\Http\Controllers\Web\CrmLeadController;
 use App\Http\Controllers\Web\CrmPipelineController;
 use App\Http\Controllers\Web\DepartmentController;
 use App\Http\Controllers\Web\DocumentController;
+use App\Http\Controllers\Web\DocumentOrganizationController;
 use App\Http\Controllers\Web\DocumentTemplateController;
 use App\Http\Controllers\Web\EmployeeController;
 use App\Http\Controllers\Web\FinAccountController;
@@ -55,12 +57,15 @@ use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\OnboardingController;
 use App\Http\Controllers\Web\OnboardingFlowController;
 use App\Http\Controllers\Web\PayrollController;
+use App\Http\Controllers\Web\PerformanceController;
 use App\Http\Controllers\Web\ProjectController;
+use App\Http\Controllers\Web\ProjectDependencyController;
 use App\Http\Controllers\Web\ProjectMemberController;
 use App\Http\Controllers\Web\ProjectMilestoneController;
 use App\Http\Controllers\Web\PurchaseController;
 use App\Http\Controllers\Web\PurchaseQuoteController;
 use App\Http\Controllers\Web\PurchaseRequisitionController;
+use App\Http\Controllers\Web\RecruitmentController;
 use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\RfidController;
 use App\Http\Controllers\Web\SalesController;
@@ -413,6 +418,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks', [ProjectController::class, 'attachTask'])->middleware('permission:projects.manage@company')->name('projects.tasks.attach');
     Route::delete('/projects/{project}/tasks/{task}', [ProjectController::class, 'detachTask'])->middleware('permission:projects.manage@company')->name('projects.tasks.detach');
 
+    Route::post('/projects/{project}/dependencies', [ProjectDependencyController::class, 'store'])
+        ->middleware('permission:projects.manage@company')->name('projects.dependencies.store');
+    Route::delete('/projects/{project}/dependencies/{dependency}', [ProjectDependencyController::class, 'destroy'])
+        ->middleware('permission:projects.manage@company')->name('projects.dependencies.destroy');
+
     Route::post('/projects/{project}/members', [ProjectMemberController::class, 'store'])->middleware('permission:projects.manage@company')->name('projects.members.store');
     Route::delete('/projects/{project}/members/{member}', [ProjectMemberController::class, 'destroy'])->middleware('permission:projects.manage@company')->name('projects.members.destroy');
 
@@ -423,6 +433,7 @@ Route::middleware('auth')->group(function () {
     /* ---------- BI (E6) ---------- */
     Route::get('/bi', [BiDashboardController::class, 'index'])->middleware('permission:bi.view')->name('bi.index');
     Route::get('/bi/metrics', [BiMetricsController::class, 'index'])->middleware('permission:bi.view')->name('bi.metrics.index');
+    Route::get('/bi/catalog', [BiMetricsController::class, 'catalog'])->middleware('permission:bi.view')->name('bi.catalog');
     Route::post('/bi/rebuild', [BiDashboardController::class, 'rebuild'])->middleware(['permission:bi.manage@company', 'throttle:1,1,bi.rebuild'])->name('bi.rebuild');
     Route::post('/bi/dashboards', [BiDashboardController::class, 'store'])->middleware('permission:bi.manage@company')->name('bi.dashboards.store');
     Route::post('/bi/dashboards/generate', [BiDashboardController::class, 'generate'])->middleware(['permission:bi.manage@company', 'throttle:5,1,bi.generate'])->name('bi.dashboards.generate');
@@ -444,6 +455,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/documents/{document}', [DocumentController::class, 'show'])->middleware('permission:documents.view')->name('documents.show');
     Route::post('/documents/{document}/version', [DocumentController::class, 'addVersion'])->middleware('permission:documents.view')->name('documents.version');
     Route::get('/documents/{document}/versions/{version}/file', [DocumentController::class, 'downloadVersion'])->middleware('permission:documents.view')->name('documents.version.file');
+    Route::get('/documents/{document}/export/docx', [DocumentController::class, 'exportDocx'])->middleware('permission:documents.view')->name('documents.export.docx');
+    Route::get('/documents/{document}/print', [DocumentController::class, 'printView'])->middleware('permission:documents.view')->name('documents.print');
     Route::post('/documents/{document}/submit', [DocumentController::class, 'submit'])->middleware('permission:documents.submit')->name('documents.submit');
     Route::post('/documents/{document}/decide', [DocumentController::class, 'decide'])->middleware('permission:documents.approve')->name('documents.decide');
     Route::post('/documents/{document}/register', [DocumentController::class, 'register'])->middleware('permission:documents.approve')->name('documents.register');
@@ -455,6 +468,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/signatures/{signature}/verify', [DocumentController::class, 'verifySignature'])->middleware('permission:signatures.verify')->name('documents.signature.verify');
     Route::post('/signatures/{signature}/revoke', [DocumentController::class, 'revokeSignature'])->middleware('permission:signatures.revoke')->name('documents.signature.revoke');
 
+    /* DOC-02: папки, теги и связи документа с CRM/проектом */
+    Route::post('/documents/folders', [DocumentOrganizationController::class, 'storeFolder'])->middleware('permission:documents.categories.manage')->name('documents.folders.store');
+    Route::patch('/documents/folders/{folder}', [DocumentOrganizationController::class, 'updateFolder'])->middleware('permission:documents.categories.manage')->name('documents.folders.update');
+    Route::delete('/documents/folders/{folder}', [DocumentOrganizationController::class, 'destroyFolder'])->middleware('permission:documents.categories.manage')->name('documents.folders.destroy');
+    Route::post('/documents/tags', [DocumentOrganizationController::class, 'storeTag'])->middleware('permission:documents.categories.manage')->name('documents.tags.store');
+    Route::patch('/documents/tags/{tag}', [DocumentOrganizationController::class, 'updateTag'])->middleware('permission:documents.categories.manage')->name('documents.tags.update');
+    Route::delete('/documents/tags/{tag}', [DocumentOrganizationController::class, 'destroyTag'])->middleware('permission:documents.categories.manage')->name('documents.tags.destroy');
+    Route::post('/documents/{document}/organize', [DocumentOrganizationController::class, 'organize'])->middleware('permission:documents.edit')->name('documents.organize');
+
     /* ---------- маршруты согласования, шаблоны, учётки, интеграции ---------- */
     Route::get('/workflows', [WorkflowController::class, 'index'])->middleware('permission:workflows.view')->name('workflows.index');
     Route::post('/workflows', [WorkflowController::class, 'store'])->middleware('permission:workflows.manage')->name('workflows.store');
@@ -462,6 +484,22 @@ Route::middleware('auth')->group(function () {
     Route::post('/documents/templates/category', [DocumentTemplateController::class, 'storeCategory'])->middleware('permission:documents.categories.manage')->name('documents.categories.store');
     Route::post('/documents/templates', [DocumentTemplateController::class, 'storeTemplate'])->middleware('permission:documents.templates.manage')->name('documents.templates.store');
     Route::post('/documents/templates/{template}/create', [DocumentTemplateController::class, 'createFromTemplate'])->middleware('permission:documents.create')->name('documents.templates.create');
+
+    /* ---------- рекрутинг (REC-01) ---------- */
+    Route::get('/recruitment', [RecruitmentController::class, 'index'])->middleware('permission:employees.view')->name('recruitment.index');
+    Route::post('/recruitment/vacancies', [RecruitmentController::class, 'storeVacancy'])->middleware('permission:employees.manage')->name('recruitment.vacancies.store');
+    Route::post('/recruitment/candidates', [RecruitmentController::class, 'storeCandidate'])->middleware('permission:employees.manage')->name('recruitment.candidates.store');
+    Route::post('/recruitment/candidates/{candidate}/interviews', [RecruitmentController::class, 'scheduleInterview'])->middleware('permission:employees.manage')->name('recruitment.interviews.store');
+    Route::post('/recruitment/candidates/{candidate}/hire', [RecruitmentController::class, 'hire'])->middleware('permission:employees.manage')->name('recruitment.candidates.hire');
+
+    /* ---------- performance (PERF-03) ---------- */
+    Route::get('/performance', [PerformanceController::class, 'index'])->middleware('permission:employees.view')->name('performance.index');
+    Route::post('/performance/goals', [PerformanceController::class, 'storeGoal'])->middleware('permission:employees.manage')->name('performance.goals.store');
+    Route::post('/performance/reviews', [PerformanceController::class, 'storeReview'])->middleware('permission:employees.manage')->name('performance.reviews.store');
+
+    /* ---------- филиалы (CMP-01) ---------- */
+    Route::get('/branches', [BranchController::class, 'index'])->middleware('permission:users.manage')->name('branches.index');
+    Route::post('/branches', [BranchController::class, 'store'])->middleware('permission:users.manage')->name('branches.store');
 
     Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.manage')->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->middleware('permission:users.manage')->name('users.store');

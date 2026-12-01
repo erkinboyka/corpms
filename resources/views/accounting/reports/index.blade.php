@@ -44,7 +44,7 @@
     <a href="{{ $prevUrl }}" class="btn btn-icon btn-ghost-secondary" aria-label="{{ __("Предыдущий месяц") }}" title="{{ __("Предыдущий месяц") }}">
         <i class="ti ti-chevron-left"></i>
     </a>
-    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" onchange="this.form.submit()">
+    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" data-auto-submit>
     <button class="btn btn-ghost-secondary" type="submit"><i class="ti ti-calendar me-1"></i>{{ __('Показать месяц') }}</button>
     <a href="{{ $nextUrl }}" class="btn btn-icon btn-ghost-secondary" aria-label="{{ __("Следующий месяц") }}" title="{{ __("Следующий месяц") }}">
         <i class="ti ti-chevron-right"></i>

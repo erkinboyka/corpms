@@ -126,7 +126,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     const list = document.getElementById('live-events');
     const counter = document.getElementById('live-counter');

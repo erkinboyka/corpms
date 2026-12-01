@@ -46,13 +46,13 @@
 </div>
 
 <form method="get" class="crm-toolbar">
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         @foreach (array_keys($statusCols) as $statusOption)
             <option value="{{ $statusOption }}" @selected($status === $statusOption)>{{ $crm_label('task_status', $statusOption) }}</option>
         @endforeach
     </select>
-    <select name="priority" class="form-select" aria-label="{{ __("Приоритет") }}" onchange="this.form.submit()">
+    <select name="priority" class="form-select" aria-label="{{ __("Приоритет") }}" data-auto-submit>
         <option value="">{{ __('Любой приоритет') }}</option>
         @foreach (['low', 'medium', 'high', 'critical'] as $p)
             <option value="{{ $p }}" @selected(request('priority') === $p)>{{ $crm_label('task_priority', $p) }}</option>
@@ -238,7 +238,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 document.addEventListener('DOMContentLoaded', function () {
     var modalEl = document.getElementById('taskDayModal');
     var title = document.getElementById('taskDayTitle');

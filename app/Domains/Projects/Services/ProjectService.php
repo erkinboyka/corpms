@@ -176,6 +176,26 @@ class ProjectService
     }
 
     /**
+     * Последние расходные операции проекта. Суммы не конвертируются и не
+     * пересчитываются: это фактические записи бухгалтерии/финансов.
+     * Поступления показывает отдельно бюджет проекта.
+     *
+     * @return Collection<int, FinTransaction>
+     */
+    public function expenses(Project $project, int $limit = 10): Collection
+    {
+        return FinTransaction::query()
+            ->where('company_id', $project->company_id)
+            ->where('project_id', $project->id)
+            ->where('direction', FinDirection::Expense->value)
+            ->with('category')
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
      * Свободные задачи компании, которые можно привязать (не завершены).
      *
      * @return Collection<int, Task>

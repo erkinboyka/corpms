@@ -199,6 +199,22 @@ class AiRagRetrievalTest extends TestCase
         );
     }
 
+    public function test_secret_document_is_not_embedded_or_retrieved_for_external_provider(): void
+    {
+        $this->enableAi();
+        Http::fake();
+        $document = $this->document('Секретный план', 'Секретный бюджет 12345678901234.', 'Д-RAG-SECRET');
+        $document->update(['confidentiality' => 'secret']);
+        self::assertSame(0, DocumentChunk::query()->where('document_id', $document->id)->count());
+
+        $rag = app(DocumentRagService::class);
+        $rag->indexDocument($document->fresh());
+
+        self::assertNull(DocumentChunk::query()->where('document_id', $document->id)->firstOrFail()->embedding);
+        self::assertSame([], $rag->retrieve($this->adminEmployee, 'секретный бюджет'));
+        Http::assertNothingSent();
+    }
+
     /* -------------------- права доступа -------------------- */
 
     public function test_retrieval_applies_documents_view_scope(): void

@@ -54,7 +54,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     var channel = '{{ $channel->public_token }}';
     var endpoint = '/api/bumi/channels/' + encodeURIComponent(channel) + '/messages';

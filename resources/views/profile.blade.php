@@ -249,7 +249,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         var btn = document.getElementById('photo-upload-btn');
         var input = document.getElementById('photo-input');

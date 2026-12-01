@@ -186,6 +186,8 @@ class SettingsController extends Controller
                 'default_model' => ['nullable', 'string', 'max:120', 'regex:/^[A-Za-z0-9._:\/-]{1,120}$/'],
                 'image_model' => ['nullable', 'string', 'max:120', 'regex:/^[A-Za-z0-9._:\/-]{1,120}$/'],
                 'embedding_model' => ['nullable', 'string', 'max:120', 'regex:/^[A-Za-z0-9._:\/-]{1,120}$/'],
+                'data_classification_ceiling' => ['nullable', 'string', 'in:public,internal,confidential,restricted'],
+                'is_local' => ['nullable', 'boolean'],
                 'timeout' => ['required', 'integer', 'min:5', 'max:300'],
             ], [], [
                 'name' => __('Название провайдера'),
@@ -213,6 +215,8 @@ class SettingsController extends Controller
                 'default_model' => (string) ($row['default_model'] ?? ''),
                 'image_model' => (string) ($row['image_model'] ?? ''),
                 'embedding_model' => (string) ($row['embedding_model'] ?? ''),
+                'data_classification_ceiling' => (string) ($row['data_classification_ceiling'] ?? 'internal'),
+                'is_local' => (bool) ($row['is_local'] ?? false),
                 'timeout' => (int) $row['timeout'],
             ];
         }

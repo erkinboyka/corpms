@@ -697,7 +697,7 @@
 </div>
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     .crm-chart-box { position: relative; width: 100%; height: 280px; }
     @media (max-width: 576px) { .crm-chart-box { height: 220px; } }
 </style>
@@ -705,7 +705,7 @@
 
 @push('scripts')
 <script src="/assets/vendor/chartjs/chart.umd.js?v1"></script>
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     if (typeof Chart === 'undefined') { return; }
 

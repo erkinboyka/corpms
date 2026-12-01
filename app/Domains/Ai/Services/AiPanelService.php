@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Ai\Services;
 
+use App\Domains\Ai\DTO\AiExecutionContext;
 use App\Models\AiConversation;
 use App\Models\AttendanceRecord;
 use App\Models\CrmClient;
@@ -11,7 +12,6 @@ use App\Models\Document;
 use App\Models\Employee;
 use App\Models\Task;
 use App\Support\LlmOutputValidator;
-use App\Support\SettingsService;
 use App\Support\UntrustedContext;
 use Throwable;
 
@@ -44,13 +44,13 @@ class AiPanelService extends AiAssistantService
      *
      * @return array{ok: bool, reply: string, blocks: array<int, array<string, mixed>>, facts: array<string, mixed>, grounded: bool, local_only?: bool}
      */
-    public function respond(Employee $asker, string $question): array
+    public function respond(Employee $asker, string $question, ?AiExecutionContext $executionContext = null): array
     {
         // настройки AI — в контексте компании спрашивающего
         $this->useCompanyOf($asker);
 
         try {
-            $payload = $this->build($asker, $question);
+            $payload = $this->build($asker, $question, $executionContext);
         } catch (Throwable) {
             $payload = [
                 'ok' => false,
@@ -69,7 +69,7 @@ class AiPanelService extends AiAssistantService
     /* -------------------- сборка ответа -------------------- */
 
     /** @return array{ok: bool, reply: string, blocks: array<int, array<string, mixed>>, facts: array<string, mixed>, grounded: bool, local_only?: bool} */
-    protected function build(Employee $asker, string $question): array
+    protected function build(Employee $asker, string $question, ?AiExecutionContext $executionContext = null): array
     {
         $facts = $this->collectFacts($asker);
         $local = $this->localResponse($asker, $question, $facts);
@@ -89,7 +89,7 @@ class AiPanelService extends AiAssistantService
             $history = $this->historyMessages($asker);
             // D4 (RAG): релевантные фрагменты документов компании
             $rag = $this->ragContext($asker, $question);
-            if ($this->llmAnswerPanel($facts, $question, $history, $llmText, $llmBlocks, false, $rag, $asker, $sourceItems)) {
+            if ($this->llmAnswerPanel($facts, $question, $history, $llmText, $llmBlocks, false, $rag, $asker, $sourceItems, $executionContext)) {
                 $reply = $llmText;
                 $grounded = true;
                 // grounded-приоритет: блоки из локальных намерений (на фактах) важнее
@@ -151,11 +151,13 @@ class AiPanelService extends AiAssistantService
     protected function persist(Employee $asker, string $question, array $payload): void
     {
         try {
+            $storedQuestion = $this->sensitiveData->redactForStorage($question);
+            $storedReply = $this->sensitiveData->redactForStorage((string) $payload['reply']);
             $conversation = AiConversation::create([
                 'employee_id' => $asker->id,
-                'question' => $question,
-                'answer' => $payload['reply'],
-                'query_used' => [
+                'question' => $storedQuestion,
+                'answer' => $storedReply,
+                'query_used' => $this->sensitiveData->redactPayload([
                     'facts' => $payload['facts'],
                     'blocks' => $payload['blocks'],
                     // AI-02: источники сохраняются и для панели
@@ -163,14 +165,14 @@ class AiPanelService extends AiAssistantService
                     // AI-03: связь ответа с планом согласования
                     'action_plan_id' => $payload['action_plan_id'] ?? null,
                     'approval_url' => $payload['approval_url'] ?? null,
-                ],
+                ]),
                 // честный флаг: true — есть подтверждённые источники
                 'grounded' => (bool) ($payload['grounded'] ?? false),
             ]);
 
             if ($asker->user !== null) {
                 $this->audit->log($asker->user, 'ai.asked', 'ai_conversation', $conversation->id, null, [
-                    'question' => $question,
+                    'question' => $storedQuestion,
                     'llm' => (bool) ($payload['grounded'] ?? false),
                     'channel' => 'panel',
                 ]);
@@ -1288,15 +1290,15 @@ class AiPanelService extends AiAssistantService
             return null;
         }
 
-        $settings = app(SettingsService::class);
-        $baseUrl = rtrim((string) $settings->get('corpms.ai.base_url'), '/');
-        $apiKey = (string) $settings->get('corpms.ai.api_key');
-        $model = (string) ($settings->get('corpms.ai.model') ?? 'gpt-4o-mini');
+        $credentials = $this->providers->credentials();
+        $baseUrl = $credentials['base_url'];
+        $apiKey = $credentials['api_key'];
+        $model = $credentials['model'];
 
         $message = $this->postWithTools([
             ['role' => 'system', 'content' => 'Ты Bumi. Верни только готовый текст без пояснений и разметки.'],
             ['role' => 'user', 'content' => $prompt],
-        ], $baseUrl, $apiKey, $model, $this->syncTimeout((int) ($settings->get('corpms.ai.timeout') ?? 30)), $asker);
+        ], $baseUrl, $apiKey, $model, $this->syncTimeout($credentials['timeout']), $asker, $this->contextBuilder->build($asker, 'ai.panel'), $credentials);
 
         $content = $message['content'] ?? null;
 
@@ -1315,13 +1317,13 @@ class AiPanelService extends AiAssistantService
      * @param-out array<int, array<string, mixed>>|null $blocks
      * @param-out array<int, array{type: string, label: string, url?: string}> $sourceItems
      */
-    protected function llmAnswerPanel(array $facts, string $question, array $history = [], ?string &$answerText = null, ?array &$blocks = null, bool $background = false, array $rag = [], ?Employee $asker = null, ?array &$sourceItems = null): bool
+    protected function llmAnswerPanel(array $facts, string $question, array $history = [], ?string &$answerText = null, ?array &$blocks = null, bool $background = false, array $rag = [], ?Employee $asker = null, ?array &$sourceItems = null, ?AiExecutionContext $executionContext = null): bool
     {
-        $settings = app(SettingsService::class);
-        $baseUrl = rtrim((string) $settings->get('corpms.ai.base_url'), '/');
-        $apiKey = (string) $settings->get('corpms.ai.api_key');
-        $model = (string) ($settings->get('corpms.ai.model') ?? 'gpt-4o-mini');
-        $timeout = (int) ($settings->get('corpms.ai.timeout') ?? 30);
+        $credentials = $this->providers->credentials();
+        $baseUrl = $credentials['base_url'];
+        $apiKey = $credentials['api_key'];
+        $model = $credentials['model'];
+        $timeout = $credentials['timeout'];
         if (! $background) {
             $timeout = $this->syncTimeout($timeout); // D3: синхронный вызов не ждёт дольше потолка
         }
@@ -1349,12 +1351,15 @@ class AiPanelService extends AiAssistantService
                 ? "\n".UntrustedContext::wrap('bumi_page', $bumiRole->pageData())
                 : '');
 
+        $executionContext ??= $asker !== null
+            ? $this->contextBuilder->build($asker, $background ? 'ai.panel.retry' : 'ai.panel')
+            : null;
         $message = $this->postWithTools([
             ['role' => 'system', 'content' => $system],
             ['role' => 'system', 'content' => 'Факты: '.UntrustedContext::wrap('facts', (string) json_encode($facts, JSON_UNESCAPED_UNICODE))],
             ...array_slice($history, -12),
             ['role' => 'user', 'content' => $question],
-        ], $baseUrl, $apiKey, $model, $timeout, $asker);
+        ], $baseUrl, $apiKey, $model, $timeout, $asker, $executionContext, $credentials);
 
         $content = $message['content'] ?? null;
         if (! is_string($content) || trim($content) === '') {

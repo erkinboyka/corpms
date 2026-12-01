@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Ai\Services;
 
+use App\Domains\Ai\DTO\AiExecutionContext;
 use App\Domains\Ai\Jobs\RetryAiAnswer;
 use App\Domains\Analytics\Services\AnalyticsService;
 use App\Domains\Audit\Services\AuditService;
@@ -39,6 +40,8 @@ class AiAssistantService
         protected AiToolRegistry $tools,
         protected AiMemoryService $memory,
         protected AiProviderService $providers,
+        protected AiContextBuilder $contextBuilder,
+        protected SensitiveDataGateway $sensitiveData,
     ) {}
 
     public function ask(Employee $asker, string $question): AiConversation
@@ -54,8 +57,9 @@ class AiAssistantService
 
         $llmAnswer = null;
         $sourceItems = [];
+        $executionContext = $this->contextBuilder->build($asker, 'ai.workspace');
         $llmResponded = $this->llmEnabled()
-            && $this->llmAnswer($facts, $question, $history, $llmAnswer, false, $rag, $asker, $sourceItems);
+            && $this->llmAnswer($facts, $question, $history, $llmAnswer, false, $rag, $asker, $sourceItems, $executionContext);
 
         // AI-01: непустой текст без проверяемых источников не считается grounded
         // и не подменяет детерминированный ответ по фактам.
@@ -64,20 +68,22 @@ class AiAssistantService
 
         $queryUsed = $facts;
         $queryUsed['source_items'] = $sourceItems;
+        $storedQuestion = $this->sensitiveData->redactForStorage($question);
+        $storedAnswer = $this->sensitiveData->redactForStorage($answer);
 
         $conversation = AiConversation::create([
             'employee_id' => $asker->id,
             'company_id' => $asker->company_id,
-            'question' => $question,
-            'answer' => $answer,
-            'query_used' => $queryUsed,
+            'question' => $storedQuestion,
+            'answer' => $storedAnswer,
+            'query_used' => $this->sensitiveData->redactPayload($queryUsed),
             // AI-01/AI-02: true только при сохранённых проверяемых источниках
             'grounded' => $grounded,
         ]);
 
         if ($asker->user !== null) {
             $this->audit->log($asker->user, 'ai.asked', 'ai_conversation', $conversation->id, null, [
-                'question' => $question,
+                'question' => $storedQuestion,
                 'llm' => $grounded,
                 'grounded' => $grounded,
             ]);
@@ -278,7 +284,7 @@ class AiAssistantService
      * @param-out string|null $answerText
      * @param-out array<int, array{type: string, label: string, url?: string}> $sourceItems
      */
-    protected function llmAnswer(array $facts, string $question, array $history = [], ?string &$answerText = null, bool $background = false, array $rag = [], ?Employee $asker = null, ?array &$sourceItems = null): bool
+    protected function llmAnswer(array $facts, string $question, array $history = [], ?string &$answerText = null, bool $background = false, array $rag = [], ?Employee $asker = null, ?array &$sourceItems = null, ?AiExecutionContext $executionContext = null): bool
     {
         $credentials = $this->providers->credentials();
         $baseUrl = $credentials['base_url'];
@@ -304,7 +310,10 @@ class AiAssistantService
             ['role' => 'user', 'content' => $question],
         ];
 
-        $response = $this->postWithTools($messages, $baseUrl, $apiKey, $model, $timeout, $asker);
+        $executionContext ??= $asker !== null
+            ? $this->contextBuilder->build($asker, $background ? 'ai.retry' : 'ai.workspace')
+            : null;
+        $response = $this->postWithTools($messages, $baseUrl, $apiKey, $model, $timeout, $asker, $executionContext, $credentials);
         if ($response === null) {
             return false;
         }
@@ -344,11 +353,18 @@ class AiAssistantService
      * @param  array<int, array{role: string, content: string}>  $messages
      * @return array<string, mixed>|null
      */
-    protected function postWithTools(array $messages, string $baseUrl, string $apiKey, string $model, int $timeout, ?Employee $asker): ?array
+    protected function postWithTools(array $messages, string $baseUrl, string $apiKey, string $model, int $timeout, ?Employee $asker, ?AiExecutionContext $executionContext = null, array $providerProfile = []): ?array
     {
-        $tools = $asker !== null ? $this->tools->toolsFor($asker) : [];
+        $tools = $asker !== null && $executionContext !== null
+            ? $this->tools->toolsFor($asker, executionContext: $executionContext)
+            : [];
 
-        $payload = ['model' => $model, 'messages' => $messages];
+        $outboundMessages = $this->sensitiveData->prepare($messages, $executionContext, $providerProfile);
+        if ($outboundMessages === null) {
+            return null;
+        }
+
+        $payload = ['model' => $model, 'messages' => $outboundMessages];
         if ($tools !== []) {
             $payload['tools'] = $tools;
             $payload['tool_choice'] = 'auto';
@@ -396,7 +412,7 @@ class AiAssistantService
             $rawArguments = data_get($call, 'function.arguments', []);
             $arguments = is_string($rawArguments) ? json_decode($rawArguments, true) : $rawArguments;
 
-            $result = $this->tools->execute($asker, $name, is_array($arguments) ? $arguments : []);
+            $result = $this->tools->execute($asker, $name, is_array($arguments) ? $arguments : [], executionContext: $executionContext);
 
             if ($result['ok'] && is_array($result['result'])) {
                 array_push($sourceItems, ...BumiSources::toolItems($name, $result['result']));
@@ -415,12 +431,17 @@ class AiAssistantService
 
         // финальный запрос уже без tools — защита от зацикливания
         try {
+            $finalOutboundMessages = $this->sensitiveData->prepare($messages, $executionContext, $providerProfile);
+            if ($finalOutboundMessages === null) {
+                return null;
+            }
+
             $response = Http::withToken($apiKey)
                 ->timeout($timeout)
                 ->withoutRedirecting()
                 ->post($baseUrl.'/chat/completions', [
                     'model' => $model,
-                    'messages' => $messages,
+                    'messages' => $finalOutboundMessages,
                 ]);
         } catch (Throwable) {
             return null;

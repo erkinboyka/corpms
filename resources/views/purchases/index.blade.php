@@ -27,7 +27,7 @@
     </div>
     <div>
         <label class="form-label" for="po-status">{{ __('Статус') }}</label>
-        <select id="po-status" name="status" class="form-select" onchange="this.form.submit()">
+        <select id="po-status" name="status" class="form-select" data-auto-submit>
             <option value="">{{ __('все') }}</option>
             @foreach ($statuses as $status)
                 <option value="{{ $status->value }}" @selected($statusFilter === $status->value)>{{ $crm_label('purchase_order_status', $status->value) }}</option>
@@ -182,7 +182,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 document.addEventListener('DOMContentLoaded', function () {
     var container = document.getElementById('po-items');
     var addBtn = document.getElementById('po-add-item');

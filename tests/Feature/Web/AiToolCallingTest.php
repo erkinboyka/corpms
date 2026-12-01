@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Web;
 
+use App\Domains\Ai\DTO\AiExecutionContext;
+use App\Domains\Ai\Services\AiContextBuilder;
+use App\Domains\Ai\Services\AiPageContextService;
+use App\Domains\Ai\Services\AiPolicyEngine;
 use App\Domains\Ai\Services\AiToolRegistry;
+use App\Domains\Ai\Services\FormSchemaRegistry;
 use App\Models\AiConversation;
 use App\Models\AuditLog;
 use App\Models\Company;
@@ -140,6 +145,107 @@ class AiToolCallingTest extends TestCase
         self::assertNotContains('task_stats', $workerNames, 'без analytics.view инструмент не предлагается');
     }
 
+    public function test_server_execution_context_cannot_be_reused_for_another_employee(): void
+    {
+        $registry = app(AiToolRegistry::class);
+        $foreignContext = AiExecutionContext::forEmployee($this->worker, 'employees.show');
+
+        self::assertNotContains(
+            'create_task',
+            $this->toolNames($registry->toolsFor($this->adminEmployee, null, $foreignContext)),
+        );
+
+        $result = $registry->execute(
+            $this->adminEmployee,
+            'create_task',
+            ['title' => 'Не выполнить'],
+            executionContext: $foreignContext,
+        );
+
+        self::assertFalse($result['ok']);
+        self::assertSame('invalid_context', $result['error']);
+        self::assertSame(0, Task::query()->count());
+    }
+
+    public function test_context_builder_uses_server_identity_permissions_and_data_ceiling(): void
+    {
+        $context = app(AiContextBuilder::class)->build(
+            $this->adminEmployee,
+            'employees.show',
+            'employee',
+            $this->adminEmployee->id,
+        );
+
+        self::assertTrue($context->matches($this->adminEmployee));
+        self::assertSame('employees.show', $context->page);
+        self::assertSame('employee', $context->objectType);
+        self::assertSame($this->adminEmployee->id, $context->objectId);
+        self::assertSame('internal', $context->dataClassificationCeiling);
+        self::assertSame('company', $context->permissionSnapshot['tasks.create']);
+
+        $decision = app(AiPolicyEngine::class)->decide($context, $this->adminEmployee, [
+            'permission' => 'tasks.create',
+            'scope' => 'tenant',
+            'risk' => 'low',
+            'data_classes' => ['confidential'],
+            'confirmation' => 'none',
+            'idempotency' => 'none',
+            'version' => 1,
+            'audit_event' => 'ai.tool.called',
+        ]);
+
+        self::assertFalse($decision->allowed);
+        self::assertSame('data_classification_denied', $decision->reason);
+    }
+
+    public function test_page_context_ticket_is_bound_to_actor_object_and_expiry(): void
+    {
+        $contexts = app(AiPageContextService::class);
+        $ticket = $contexts->issue($this->adminEmployee, 'employees.show', 'employee', $this->worker->id);
+
+        $context = $contexts->resolve($ticket, $this->adminEmployee);
+        self::assertNotNull($context);
+        self::assertSame('employees.show', $context->page);
+        self::assertSame('employee', $context->objectType);
+        self::assertSame($this->worker->id, $context->objectId);
+        self::assertNull($contexts->resolve($ticket, $this->worker));
+
+        $this->travel(16)->minutes();
+        self::assertNull($contexts->resolve($ticket, $this->adminEmployee));
+    }
+
+    public function test_create_task_exposes_complete_action_plan_contract(): void
+    {
+        $contract = app(AiToolRegistry::class)->contract('create_task');
+
+        self::assertNotNull($contract);
+        self::assertSame(1, $contract['version']);
+        self::assertSame('tasks.create', $contract['permission']);
+        self::assertSame('tenant', $contract['scope']);
+        self::assertSame('medium', $contract['risk']);
+        self::assertSame(['internal'], $contract['data_classes']);
+        self::assertSame('action_plan', $contract['confirmation']);
+        self::assertSame('required', $contract['idempotency']);
+    }
+
+    public function test_every_registered_tool_has_a_complete_server_contract(): void
+    {
+        $contracts = app(AiToolRegistry::class)->contracts();
+        self::assertNotEmpty($contracts);
+
+        foreach ($contracts as $name => $contract) {
+            self::assertSame($name, $contract['name']);
+            self::assertGreaterThanOrEqual(1, $contract['version']);
+            self::assertNotSame('', $contract['permission']);
+            self::assertContains($contract['scope'], ['tenant', 'page_object']);
+            self::assertContains($contract['risk'], ['low', 'medium', 'high', 'critical']);
+            self::assertNotEmpty($contract['data_classes']);
+            self::assertContains($contract['confirmation'], ['none', 'inline', 'action_plan', 'protected_workflow']);
+            self::assertContains($contract['idempotency'], ['none', 'required', 'context_bound']);
+            self::assertNotSame('', $contract['audit_event']);
+        }
+    }
+
     public function test_disabled_config_hides_and_blocks_tools(): void
     {
         config(['corpms.ai.tools' => false]);
@@ -229,6 +335,25 @@ class AiToolCallingTest extends TestCase
         self::assertStringContainsString('/tasks', $result['result']['confirm_url']);
         self::assertStringContainsString('#new-task', $result['result']['confirm_url']);
         self::assertSame(0, Task::query()->count(), 'ИИ не пишет в БД — только deep-link подтверждения');
+    }
+
+    public function test_document_draft_requires_protected_workflow_and_creates_nothing(): void
+    {
+        $result = app(AiToolRegistry::class)->execute($this->adminEmployee, 'create_document_draft', [
+            'title' => 'Черновик приказа',
+            'body' => 'Текст документа',
+            'category_id' => $this->category->id,
+            'confidentiality' => 'secret',
+        ]);
+
+        self::assertTrue($result['ok']);
+        self::assertTrue($result['result']['needs_confirmation']);
+        self::assertSame('secret', $result['result']['draft']['confidentiality']);
+        self::assertSame($this->category->id, $result['result']['draft']['category_id']);
+        self::assertStringContainsString('/documents', $result['result']['confirm_url']);
+        self::assertSame(0, Document::query()->count());
+        self::assertSame('protected_workflow', app(AiToolRegistry::class)->contract('create_document_draft')['confirmation']);
+        self::assertSame('internal', app(FormSchemaRegistry::class)->documentDraft($this->adminEmployee, ['title' => 'x', 'confidentiality' => 'unknown'])['confidentiality']);
     }
 
     /* -------------------- интеграция с LLM (/ai) -------------------- */

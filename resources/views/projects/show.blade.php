@@ -21,7 +21,7 @@
             @can('checkBoxPermission', 'projects.manage')
             <form method="post" action="{{ route('projects.status', $project) }}" class="d-inline me-1">
                 @csrf
-                <select name="status" class="form-select d-inline-block w-auto" aria-label="{{ __("Статус проекта") }}" onchange="this.form.submit()">
+                <select name="status" class="form-select d-inline-block w-auto" aria-label="{{ __("Статус проекта") }}" data-auto-submit>
                     @foreach ($statuses as $statusOption)
                         <option value="{{ $statusOption->value }}" @selected($project->status === $statusOption)>{{ $crm_label('project_status', $statusOption->value) }}</option>
                     @endforeach
@@ -62,6 +62,75 @@
     </div>
 
 </div>
+
+<section class="bm-project-timeline card mb-3" aria-labelledby="project-timeline-title">
+    <div class="card-header">
+        <div>
+            <div class="card-title" id="project-timeline-title">{{ __('Планирование проекта') }}</div>
+            <div class="text-secondary small mt-1">
+                {{ $timeline['range_start']->format('d.m.Y') }} — {{ $timeline['range_end']->format('d.m.Y') }}
+                · {{ $timeline['days'] }} {{ __('дн.') }}
+            </div>
+        </div>
+        <div class="card-actions text-secondary small">
+            {{ count($timeline['tasks']) }} {{ __('задач') }} · {{ count($timeline['milestones']) }} {{ __('вех') }}
+        </div>
+    </div>
+    <div class="card-body">
+        @if ($timeline['tasks'] === [] && $timeline['milestones'] === [])
+            @include('partials.empty-state', ['icon' => 'timeline', 'title' => __('Timeline пока пуст'), 'text' => __('Добавьте задачи со сроком или вехи проекта.')])
+        @else
+            <div class="bm-project-timeline__scroll">
+                <div class="bm-project-timeline__grid">
+                    <div class="bm-project-timeline__scale" aria-hidden="true">
+                        <span>{{ __('Элемент') }}</span>
+                        <span>{{ $timeline['range_start']->format('d.m.Y') }} → {{ $timeline['range_end']->format('d.m.Y') }}</span>
+                    </div>
+
+                    @foreach ($timeline['milestones'] as $bar)
+                        <div class="bm-timeline__row">
+                            <div class="bm-timeline__label">
+                                <span class="bm-timeline__title {{ $bar['completed'] ? 'text-decoration-line-through text-secondary' : '' }}">{{ $bar['title'] }}</span>
+                                <span class="bm-timeline__meta {{ $bar['overdue'] ? 'text-danger fw-semibold' : '' }}">{{ __('Веха') }} · {{ $bar['date']->format('d.m.Y') }}</span>
+                            </div>
+                            <div class="bm-timeline__track" aria-hidden="true">
+                                <span class="bm-timeline__bar bm-timeline__bar--milestone {{ $bar['completed'] ? 'bm-timeline__bar--done' : ($bar['overdue'] ? 'bm-timeline__bar--overdue' : '') }}"
+                                      style="--bm-timeline-left: {{ $bar['left_percent'] }}%; --bm-timeline-width: {{ $bar['width_percent'] }}%;"
+                                      title="{{ $bar['title'] }} · {{ $bar['date']->format('d.m.Y') }}"></span>
+                            </div>
+                        </div>
+                    @endforeach
+
+                    @foreach ($timeline['tasks'] as $bar)
+                        <div class="bm-timeline__row">
+                            <div class="bm-timeline__label">
+                                <a class="bm-timeline__title text-decoration-none" href="{{ route('tasks.show', $bar['id']) }}">{{ $bar['title'] }}</a>
+                                <span class="bm-timeline__meta {{ $bar['overdue'] ? 'text-danger fw-semibold' : '' }}">
+                                    {{ $crm_label('task_status', $bar['status']) }}
+                                    · {{ $bar['end_date']?->format('d.m.Y') ?? __('без срока') }}
+                                </span>
+                            </div>
+                            <div class="bm-timeline__track" aria-hidden="true">
+                                <span class="bm-timeline__bar {{ $bar['completed'] ? 'bm-timeline__bar--done' : ($bar['overdue'] ? 'bm-timeline__bar--overdue' : '') }}"
+                                      style="--bm-timeline-left: {{ $bar['left_percent'] }}%; --bm-timeline-width: {{ $bar['width_percent'] }}%;"
+                                      title="{{ $bar['title'] }} · {{ $bar['end_date']?->format('d.m.Y') ?? __('без срока') }}"></span>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($timeline['undated_tasks'] > 0 || $timeline['undated_milestones'] > 0)
+                <div class="text-secondary small mt-2">
+                    {{ __('Без срока') }}:
+                    {{ $timeline['undated_tasks'] }} {{ __('задач') }},
+                    {{ $timeline['undated_milestones'] }} {{ __('вех') }}.
+                    {{ __('Они показаны по дате создания или не попадают на шкалу.') }}
+                </div>
+            @endif
+        @endif
+    </div>
+</section>
 
 @if ($project->photo_path || filled($project->description))
     <div class="card mb-3">
@@ -137,6 +206,92 @@
                 </table>
             </div>
         </div>
+
+        <div class="card mt-3">
+            <div class="card-header">
+                <div class="card-title">{{ __('Зависимости задач') }}</div>
+                <div class="card-actions text-secondary">{{ $dependencies->count() }}</div>
+            </div>
+            @can('checkBoxPermission', 'projects.manage')
+            <div class="card-body py-2 border-bottom">
+                @if ($project->tasks->isEmpty())
+                    <div class="text-secondary small">{{ __('Сначала привяжите задачи к проекту.') }}</div>
+                @else
+                    <form method="post" action="{{ route('projects.dependencies.store', $project) }}" class="d-flex flex-wrap gap-2 align-items-end">
+                        @csrf
+                        <div class="flex-fill" style="min-width: 12rem;">
+                            <label class="form-label" for="pd-task">{{ __('Задача') }}</label>
+                            <select id="pd-task" name="task_id" class="form-select" required>
+                                <option value="">{{ __('выберите задачу') }}</option>
+                                @foreach ($project->tasks as $taskOption)
+                                    <option value="{{ $taskOption->id }}">#{{ $taskOption->id }} · {{ $taskOption->title }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="flex-fill" style="min-width: 12rem;">
+                            <label class="form-label" for="pd-depends-on">{{ __('Зависит от') }}</label>
+                            <select id="pd-depends-on" name="depends_on_task_id" class="form-select" required>
+                                <option value="">{{ __('выберите предшествующую') }}</option>
+                                @foreach ($project->tasks as $taskOption)
+                                    <option value="{{ $taskOption->id }}">#{{ $taskOption->id }} · {{ $taskOption->title }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button class="btn btn-ghost-secondary"><i class="ti ti-git-branch me-1"></i>{{ __('Добавить') }}</button>
+                    </form>
+                @endif
+            </div>
+            @endcan
+            <div class="list-group list-group-flush">
+                @forelse ($dependencies as $dependency)
+                    <div class="list-group-item d-flex align-items-start gap-2">
+                        <div class="flex-fill">
+                            <div>
+                                <a class="text-decoration-none" href="{{ route('tasks.show', $dependency->task_id) }}">{{ $dependency->task?->title ?? '—' }}</a>
+                                <span class="text-secondary">{{ __('зависит от') }}</span>
+                                <a class="text-decoration-none" href="{{ route('tasks.show', $dependency->depends_on_task_id) }}">{{ $dependency->dependsOn?->title ?? '—' }}</a>
+                            </div>
+                            <div class="crm-table__sub">{{ __('сначала должна завершиться предшествующая задача') }}</div>
+                        </div>
+                        @can('checkBoxPermission', 'projects.manage')
+                        <form method="post" action="{{ route('projects.dependencies.destroy', [$project, $dependency]) }}" data-confirm="{{ __('Удалить зависимость задач?') }}" data-confirm-danger="1">
+                            @csrf
+                            @method('delete')
+                            <button class="btn btn-sm btn-ghost-danger" title="{{ __("Удалить") }}"><i class="ti ti-trash"></i></button>
+                        </form>
+                        @endcan
+                    </div>
+                @empty
+                    <div class="list-group-item text-secondary">{{ __('Зависимостей пока нет') }}</div>
+                @endforelse
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header">
+                <div class="card-title">{{ __('Расходы проекта') }}</div>
+                <div class="card-actions text-secondary">{{ $expenses->count() }}</div>
+            </div>
+            <div class="list-group list-group-flush">
+                @forelse ($expenses as $expense)
+                    <div class="list-group-item d-flex align-items-center gap-2">
+                        <div class="flex-fill">
+                            <div class="fw-semibold">{{ $expense->description ?: ($expense->category?->name ?? __('Финансовая операция')) }}</div>
+                            <div class="text-secondary small">
+                                {{ $expense->occurred_at?->format('d.m.Y') ?? '—' }}
+                                · {{ $crm_label('fin_direction', $expense->direction->value) }}
+                                @if ($expense->category) · {{ $expense->category->name }} @endif
+                            </div>
+                        </div>
+                        <div class="text-end fw-semibold {{ $expense->direction->value === 'expense' ? 'text-danger' : 'text-success' }}">
+                            {{ number_format((float) $expense->amount, 2, ',', ' ') }}
+                        </div>
+                    </div>
+                @empty
+                    <div class="list-group-item text-secondary">{{ __('Финансовых операций по проекту пока нет') }}</div>
+                @endforelse
+            </div>
+        </div>
     </div>
 
     <div class="col-lg-5">
@@ -176,16 +331,25 @@
                 </form>
             </div>
             @endcan
+            @php($resourceLoadByEmployee = collect($resourceLoad)->keyBy('employee_id'))
             <div class="list-group list-group-flush">
                 @forelse ($project->members as $member)
+                    @php($load = $resourceLoadByEmployee->get((int) $member->employee_id))
                     <div class="list-group-item d-flex align-items-center">
                         <span class="avatar avatar-sm me-2">{{ mb_strtoupper(mb_substr($member->employee?->first_name ?? '?', 0, 1)) }}</span>
                         <div class="flex-fill">
                             <div class="fw-semibold">{{ $member->employee ? $member->employee->last_name.' '.$member->employee->first_name : '—' }}</div>
                             <div class="text-secondary small">{{ $crm_label('project_member_role', $member->role->value) }} {{ __('загрузка') }} {{ $member->allocation_percent }}%</div>
+                            @if ($load)
+                                <div class="small {{ $load['overloaded'] ? 'text-danger fw-semibold' : 'text-secondary' }}">
+                                    {{ __('с другими проектами') }} {{ $load['total_allocation'] }}%
+                                    @if ($load['open_tasks'] > 0) · {{ $load['open_tasks'] }} {{ __('открытых задач') }} @endif
+                                    @if ($load['overdue_tasks'] > 0) · {{ $load['overdue_tasks'] }} {{ __('просрочено') }} @endif
+                                </div>
+                            @endif
                         </div>
                         @can('checkBoxPermission', 'projects.manage')
-                        <form method="post" action="{{ route('projects.members.destroy', [$project, $member]) }}" data-confirm="__('Удалить участника из проекта?')" data-confirm-danger="1">
+                        <form method="post" action="{{ route('projects.members.destroy', [$project, $member]) }}" data-confirm="{{ __('Удалить участника из проекта?') }}" data-confirm-danger="1">
                             @csrf
                             @method('delete')
                             <button class="btn btn-sm btn-ghost-danger" title="{{ __("Удалить") }}"><i class="ti ti-trash"></i></button>

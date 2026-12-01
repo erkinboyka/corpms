@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domains\Ai\DTO\AiExecutionContext;
 use App\Domains\Ai\Services\AiToolRegistry;
 use App\Domains\DashboardGen\Services\BiAnalystChat;
 use App\Domains\DashboardGen\Services\BiToolContext;
@@ -124,18 +125,42 @@ class BiChatToolsTest extends TestCase
         ];
     }
 
+    private function dashboardExecutionContext(?BiDashboard $dashboard = null): AiExecutionContext
+    {
+        $dashboard ??= $this->dashboard;
+
+        return AiExecutionContext::forEmployee($this->employee, 'bi.dashboard')
+            ->forObject('bi.dashboard', 'bi_dashboard', (int) $dashboard->id);
+    }
+
     public function test_bi_tools_are_hidden_from_the_general_ai_panel(): void
     {
         $registry = app(AiToolRegistry::class);
 
         $general = array_column(array_column($registry->toolsFor($this->employee), 'function'), 'name');
-        $bi = array_column(array_column($registry->toolsFor($this->employee, 'bi'), 'function'), 'name');
+        $bi = array_column(array_column($registry->toolsFor($this->employee, 'bi', $this->dashboardExecutionContext()), 'function'), 'name');
 
         $this->assertNotContains('add_widget', $general);
         $this->assertNotContains('set_filter', $general);
         $this->assertContains('add_widget', $bi);
         $this->assertContains('update_widget', $bi);
         $this->assertContains('set_filter', $bi);
+    }
+
+    public function test_bi_tools_require_context_of_the_open_dashboard(): void
+    {
+        $registry = app(AiToolRegistry::class);
+        self::assertSame([], $registry->toolsFor($this->employee, 'bi'));
+
+        $result = $registry->execute($this->employee, 'add_widget', [
+            'title' => 'Клиенты',
+            'family' => 'mini-counters',
+            'spec' => $this->structuredSpec(),
+        ], new BiToolContext($this->dashboard, ['*']));
+
+        self::assertFalse($result['ok']);
+        self::assertSame('missing_page_context', $result['error']);
+        self::assertSame(0, $this->dashboard->widgets()->count());
     }
 
     public function test_add_widget_tool_compiles_spec_and_records_undo(): void
@@ -147,7 +172,7 @@ class BiChatToolsTest extends TestCase
             'family' => 'mini-counters',
             'type' => 'cards',
             'spec' => $this->structuredSpec(),
-        ], $context);
+        ], $context, $this->dashboardExecutionContext());
 
         $this->assertTrue($result['ok'], (string) ($result['error'] ?? ''));
         $widget = $this->dashboard->widgets()->firstOrFail();
@@ -167,17 +192,17 @@ class BiChatToolsTest extends TestCase
             'title' => 'Клиенты',
             'family' => 'mini-counters',
             'spec' => $this->structuredSpec(),
-        ], $context);
+        ], $context, $this->dashboardExecutionContext());
 
         $widget = $this->dashboard->widgets()->firstOrFail();
 
         $registry->execute($this->employee, 'update_widget', [
             'widget_id' => $widget->id,
             'title' => 'Переименованный',
-        ], $context);
+        ], $context, $this->dashboardExecutionContext());
 
         $filters = [['column' => 'c.name', 'op' => 'like', 'value' => '%ООО%']];
-        $registry->execute($this->employee, 'set_filter', ['filters' => $filters], $context);
+        $registry->execute($this->employee, 'set_filter', ['filters' => $filters], $context, $this->dashboardExecutionContext());
 
         $this->dashboard->refresh();
         $this->assertSame($filters, $this->dashboard->filters);
@@ -203,7 +228,7 @@ class BiChatToolsTest extends TestCase
     {
         $result = app(AiToolRegistry::class)->execute($this->employee, 'set_filter', [
             'filters' => [['column' => 'c.name; DROP TABLE crm_clients', 'op' => '=']],
-        ], new BiToolContext($this->dashboard, ['*']));
+        ], new BiToolContext($this->dashboard, ['*']), $this->dashboardExecutionContext());
 
         $this->assertFalse($result['ok']);
         $this->assertSame('invalid_filter_column', $result['error']);
@@ -271,7 +296,7 @@ class BiChatToolsTest extends TestCase
             'spec' => $this->structuredSpec(),
         ];
 
-        $pending = $registry->execute($this->employee, 'add_widget', $args, new BiToolContext($this->dashboard));
+        $pending = $registry->execute($this->employee, 'add_widget', $args, new BiToolContext($this->dashboard), $this->dashboardExecutionContext());
         $this->assertFalse($pending['ok']);
         $this->assertSame('confirmation_required', $pending['error']);
         $this->assertTrue($pending['result']['needs_confirmation']);
@@ -282,7 +307,7 @@ class BiChatToolsTest extends TestCase
         $changed = $args;
         $changed['title'] = 'Другие клиенты';
         $otherContext = new BiToolContext($this->dashboard, [$pending['result']['fingerprint']]);
-        $this->assertFalse($registry->execute($this->employee, 'add_widget', $changed, $otherContext)['ok']);
+        $this->assertFalse($registry->execute($this->employee, 'add_widget', $changed, $otherContext, $this->dashboardExecutionContext())['ok']);
         $this->assertSame(0, $this->dashboard->widgets()->count());
 
         // И к дашборду: чужой дашборд с тем же отпечатком не проходит.
@@ -291,10 +316,10 @@ class BiChatToolsTest extends TestCase
             'name' => 'Другой дашборд',
         ]);
         $foreignContext = new BiToolContext($foreignDashboard, [$pending['result']['fingerprint']]);
-        $this->assertFalse($registry->execute($this->employee, 'add_widget', $args, $foreignContext)['ok']);
+        $this->assertFalse($registry->execute($this->employee, 'add_widget', $args, $foreignContext, $this->dashboardExecutionContext($foreignDashboard))['ok']);
         $this->assertSame(0, $foreignDashboard->widgets()->count());
 
-        $this->assertTrue($registry->execute($this->employee, 'add_widget', $args, $otherContext)['ok']);
+        $this->assertTrue($registry->execute($this->employee, 'add_widget', $args, $otherContext, $this->dashboardExecutionContext())['ok']);
         $this->assertSame(1, $this->dashboard->widgets()->count());
     }
 

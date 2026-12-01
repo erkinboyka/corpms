@@ -97,7 +97,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.LMS_I18N = Object.assign(window.LMS_I18N || {}, {
         pulseNew: @json(__('Новое событие'))
     });

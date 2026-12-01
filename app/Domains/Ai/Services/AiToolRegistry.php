@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Ai\Services;
 
 use App\Domains\Accounting\Services\AccountingService;
+use App\Domains\Ai\DTO\AiExecutionContext;
 use App\Domains\Analytics\Services\AnalyticsService;
 use App\Domains\Audit\Services\AuditService;
 use App\Domains\Bi\Services\BiService;
@@ -60,6 +61,9 @@ class AiToolRegistry
         protected AccountingService $accounting,
         protected BiService $bi,
         protected AuditArgumentRedactor $redactor,
+        protected AiPolicyEngine $policy,
+        protected AiContextBuilder $contextBuilder,
+        protected FormSchemaRegistry $forms,
     ) {}
 
     /* -------------------- публичный API -------------------- */
@@ -69,14 +73,13 @@ class AiToolRegistry
      *
      * @return array<int, array{type: string, function: array{name: string, description: string, parameters: array<string, mixed>}}>
      */
-    public function toolsFor(Employee $asker, ?string $group = null): array
+    public function toolsFor(Employee $asker, ?string $group = null, ?AiExecutionContext $executionContext = null): array
     {
-        if (! $this->enabled()) {
-            return [];
-        }
+        $executionContext ??= $this->contextBuilder->build($asker);
 
         $tools = [];
         foreach ($this->definitions() as $name => $definition) {
+            $definition = $this->withContractDefaults($definition);
             // BI-инструменты меняют дашборд и доступны только в контексте /bi.
             $toolGroup = $definition['group'] ?? null;
             if ($group === 'bi' && $toolGroup !== 'bi') {
@@ -86,7 +89,7 @@ class AiToolRegistry
                 continue;
             }
 
-            if ($asker->user === null || ! $this->permissions->check($asker->user, $definition['permission'])) {
+            if (! $this->policy->decide($executionContext, $asker, $definition)->allowed) {
                 continue;
             }
 
@@ -112,22 +115,32 @@ class AiToolRegistry
      *
      * @return array{ok: bool, result: mixed, error: ?string}
      */
-    public function execute(Employee $asker, string $name, mixed $arguments, ?BiToolContext $context = null): array
-    {
+    public function execute(
+        Employee $asker,
+        string $name,
+        mixed $arguments,
+        ?BiToolContext $context = null,
+        ?AiExecutionContext $executionContext = null,
+    ): array {
         $definition = $this->definitions()[$name] ?? null;
+        if ($definition !== null) {
+            $definition = $this->withContractDefaults($definition);
+        }
 
         if ($definition === null || ! $this->enabled()) {
             return $this->deny($asker, 'ai.tool.invalid', $name, $arguments, $definition === null ? 'unknown_tool' : 'disabled');
+        }
+
+        $executionContext ??= $this->contextBuilder->build($asker);
+        $decision = $this->policy->decide($executionContext, $asker, $definition);
+        if (! $decision->allowed) {
+            return $this->deny($asker, 'ai.tool.denied', $name, $arguments, $decision->reason);
         }
 
         $args = is_array($arguments) ? $arguments : [];
         $error = $this->validate($definition['schema'], $args);
         if ($error !== null) {
             return $this->deny($asker, 'ai.tool.invalid', $name, $args, $error);
-        }
-
-        if ($asker->user === null || ! $this->permissions->check($asker->user, $definition['permission'])) {
-            return $this->deny($asker, 'ai.tool.denied', $name, $args, 'forbidden');
         }
 
         // P0-3: мутирующие инструменты не меняют БД до явного подтверждения
@@ -172,6 +185,49 @@ class AiToolRegistry
         ]);
 
         return ['ok' => true, 'result' => $result, 'error' => null];
+    }
+
+    /**
+     * Безопасная часть объявления инструмента для action-plan и policy layers.
+     * Handler намеренно не возвращается, чтобы другой слой не мог вызвать его
+     * в обход Registry.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function contract(string $name): ?array
+    {
+        $definition = $this->definitions()[$name] ?? null;
+        if ($definition === null) {
+            return null;
+        }
+
+        $definition = $this->withContractDefaults($definition);
+
+        return [
+            'name' => $name,
+            'version' => (int) ($definition['version'] ?? 1),
+            'permission' => (string) ($definition['permission'] ?? ''),
+            'scope' => (string) ($definition['scope'] ?? 'tenant'),
+            'risk' => (string) ($definition['risk'] ?? (! empty($definition['critical']) ? 'medium' : 'low')),
+            'data_classes' => $definition['data_classes'] ?? ['internal'],
+            'confirmation' => (string) ($definition['confirmation'] ?? (! empty($definition['approval_required']) ? 'inline' : 'none')),
+            'idempotency' => (string) ($definition['idempotency'] ?? 'none'),
+            'audit_event' => (string) ($definition['audit_event'] ?? 'ai.tool.called'),
+        ];
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function contracts(): array
+    {
+        $contracts = [];
+        foreach (array_keys($this->definitions()) as $name) {
+            $contract = $this->contract($name);
+            if ($contract !== null) {
+                $contracts[$name] = $contract;
+            }
+        }
+
+        return $contracts;
     }
 
     /* -------------------- определения инструментов -------------------- */
@@ -248,6 +304,16 @@ class AiToolRegistry
                 'description' => 'Подготовить создание задачи. Требует подтверждения пользователем: возвращает черновик и ссылку, запись в систему не выполняется.',
                 'permission' => 'tasks.create',
                 'critical' => true,
+                // Эталон нового контракта AI Core. До миграции остальных
+                // инструментов отсутствующие поля получают безопасные defaults
+                // в AiPolicyEngine.
+                'version' => 1,
+                'scope' => 'tenant',
+                'risk' => 'medium',
+                'data_classes' => ['internal'],
+                'confirmation' => 'action_plan',
+                'idempotency' => 'required',
+                'audit_event' => 'ai.tool.called',
                 'schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -264,6 +330,35 @@ class AiToolRegistry
                         'title' => (string) $args['title'],
                         'description' => isset($args['description']) ? (string) $args['description'] : null,
                     ],
+                ],
+            ],
+
+            'create_document_draft' => [
+                'description' => 'Подготовить черновик документа. Запись не создаётся: пользователь проверяет и подтверждает поля в штатной форме.',
+                'permission' => 'documents.create',
+                'critical' => true,
+                'version' => 1,
+                'scope' => 'tenant',
+                'risk' => 'high',
+                'data_classes' => ['internal'],
+                'confirmation' => 'protected_workflow',
+                'idempotency' => 'required',
+                'audit_event' => 'ai.tool.called',
+                'schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'title' => ['type' => 'string', 'description' => __('Название документа')],
+                        'body' => ['type' => 'string', 'description' => __('Текст черновика документа')],
+                        'category_id' => ['type' => 'integer', 'description' => __('ID выбранной пользователем категории документа')],
+                        'confidentiality' => ['type' => 'string', 'description' => __('public, internal, confidential или secret')],
+                    ],
+                    'required' => ['title'],
+                ],
+                'handler' => fn (Employee $asker, array $args): array => [
+                    'needs_confirmation' => true,
+                    'message' => __('Документ не создан. Проверьте категорию, текст и конфиденциальность в форме перед сохранением.'),
+                    'confirm_url' => route('documents.index').'#new-document',
+                    'draft' => $this->forms->documentDraft($asker, $args),
                 ],
             ],
 
@@ -424,6 +519,11 @@ class AiToolRegistry
                 'critical' => true,
                 'approval_required' => true,
                 'group' => 'bi',
+                'scope' => 'page_object',
+                'risk' => 'high',
+                'data_classes' => ['internal'],
+                'confirmation' => 'inline',
+                'idempotency' => 'context_bound',
                 'schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -444,6 +544,11 @@ class AiToolRegistry
                 'critical' => true,
                 'approval_required' => true,
                 'group' => 'bi',
+                'scope' => 'page_object',
+                'risk' => 'high',
+                'data_classes' => ['internal'],
+                'confirmation' => 'inline',
+                'idempotency' => 'context_bound',
                 'schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -465,6 +570,11 @@ class AiToolRegistry
                 'critical' => true,
                 'approval_required' => true,
                 'group' => 'bi',
+                'scope' => 'page_object',
+                'risk' => 'high',
+                'data_classes' => ['internal'],
+                'confirmation' => 'inline',
+                'idempotency' => 'context_bound',
                 'schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -475,6 +585,27 @@ class AiToolRegistry
                 ],
                 'handler' => fn (Employee $asker, array $args, ?BiToolContext $context): array => $this->biSetFilter($asker, $args, $context),
             ],
+        ];
+    }
+
+    /**
+     * Старые read-инструменты получают тот же полный контракт, что и новые
+     * action-инструменты. Это временная миграция без изменения их поведения:
+     * каждый новый инструмент обязан объявить отличающиеся от defaults поля.
+     *
+     * @param  array<string, mixed>  $definition
+     * @return array<string, mixed>
+     */
+    private function withContractDefaults(array $definition): array
+    {
+        return $definition + [
+            'version' => 1,
+            'scope' => 'tenant',
+            'risk' => ! empty($definition['critical']) ? 'medium' : 'low',
+            'data_classes' => ['internal'],
+            'confirmation' => ! empty($definition['approval_required']) ? 'inline' : 'none',
+            'idempotency' => 'none',
+            'audit_event' => 'ai.tool.called',
         ];
     }
 

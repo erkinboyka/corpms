@@ -39,7 +39,7 @@
         @endforeach
     </div>
     <div class="crm-toolbar__spacer"></div>
-    <select name="kind" class="form-select" aria-label="{{ __("Вид активности") }}" onchange="this.form.submit()">
+    <select name="kind" class="form-select" aria-label="{{ __("Вид активности") }}" data-auto-submit>
         <option value="">{{ __('Все виды') }}</option>
         @foreach ($kinds as $kindOption)
             <option value="{{ $kindOption->value }}" @selected($kind === $kindOption->value)>{{ $crm_label('crm_activity_kind', $kindOption->value) }}</option>

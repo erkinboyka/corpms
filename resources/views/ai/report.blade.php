@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ $title }} · {{ $edition['name'] }}</title>
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
 *{box-sizing:border-box}body{margin:0;background:var(--paper);font:16px/1.5 system-ui,sans-serif;color:#192a32}main{max-width:960px;margin:0 auto;background:white;min-height:100vh;padding:clamp(20px,6vw,76px)}header{border-top:10px solid var(--ink);padding:1.3em 0;border-bottom:1px solid #c6d0d1}header p,footer{color:var(--ink)}h1{font: bold clamp(32px,6vw,60px)/1.06 Georgia,serif;margin:.35em 0}h2{font-size:1.12rem;color:var(--ink);margin:0 0 .8rem}section{margin:2em 0}svg{width:100%;height:auto;display:block}table{border-collapse:collapse;width:100%}th,td{padding:.6em;border-bottom:1px solid #d8dfe1;text-align:left}td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:12px}.card,.focus{background:var(--paper);padding:1.2em;border-radius:8px;overflow-wrap:anywhere}.card b,.focus b{display:block;font-size:2rem;color:var(--ink)}.focus{border-left:7px solid var(--ink)}.focus b{font: bold 3.7rem/1.2 Georgia}.rank{display:grid;grid-template-columns:2em 1fr auto;gap:.5em;align-items:baseline;padding:.6em 0;border-bottom:1px solid #d8dfe1}.rank i{color:var(--ink)}a{color:var(--ink)}footer{border-top:2px solid var(--ink);padding-top:1em;font-size:.88rem}footer a,footer span{display:inline-block;margin-right:1em}@media print{main{padding:0}body{background:white}.card,.focus,tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head>
 <body style="--ink:{{ $edition['ink'] }};--paper:{{ $edition['paper'] }}"><main>

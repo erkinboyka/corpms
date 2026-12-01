@@ -75,11 +75,12 @@ class FinanceService
     public function metrics(int $companyId, ?string $month = null): array
     {
         [$start, $end] = $this->periodBounds($month);
+        $inclusiveEnd = $this->inclusiveEnd($end);
 
         $accounts = $this->accountsWithBalance($companyId);
         $flows = FinTransaction::query()
             ->where('company_id', $companyId)
-            ->whereBetween('occurred_at', [$start, $end])
+            ->whereBetween('occurred_at', [$start, $inclusiveEnd])
             ->selectRaw('account_id, direction, SUM(amount) as total')
             ->groupBy('account_id', 'direction')->get();
         $byCurrency = [];
@@ -139,7 +140,7 @@ class FinanceService
             'invoices_overdue' => $overdue,
             'budget_planned' => $mixed ? null : (float) FinBudget::query()
                 ->where('company_id', $companyId)
-                ->whereBetween('period', [$start, $end])
+                ->whereBetween('period', [$start, $inclusiveEnd])
                 ->sum('planned_amount'),
         ];
     }
@@ -268,10 +269,11 @@ class FinanceService
     public function budgetsWithActual(int $companyId, string $month): Collection
     {
         [$start, $end] = $this->periodBounds($month);
+        $inclusiveEnd = $this->inclusiveEnd($end);
 
         $budgets = FinBudget::query()
             ->where('company_id', $companyId)
-            ->whereBetween('period', [$start, $end])
+            ->whereBetween('period', [$start, $inclusiveEnd])
             ->with('category')
             ->orderBy('direction')
             ->orderBy('id')
@@ -285,7 +287,7 @@ class FinanceService
             $query = FinTransaction::query()
                 ->where('fin_transactions.company_id', $companyId)
                 ->where('fin_transactions.direction', $budget->direction->value)
-                ->whereBetween('fin_transactions.occurred_at', [$start, $end]);
+                ->whereBetween('fin_transactions.occurred_at', [$start, $inclusiveEnd]);
 
             if ($budget->category_id !== null) {
                 $query->where('fin_transactions.category_id', $budget->category_id);
@@ -332,10 +334,19 @@ class FinanceService
     private function periodBounds(?string $month): array
     {
         $start = $month !== null && preg_match('/^\d{4}-\d{2}$/', $month) === 1
-            ? CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')
-            : CarbonImmutable::now()->startOfMonth();
+            ? CarbonImmutable::createFromFormat('Y-m-d', $month.'-01', config('app.timezone'))
+            // Финансовый период должен совпадать с датой, которую видят UI,
+            // jobs и Laravel `now()`, а не с timezone процесса PHP (на
+            // границе суток это мог быть уже предыдущий месяц).
+            : CarbonImmutable::now(config('app.timezone'))->startOfMonth();
 
         return [$start->startOfMonth()->toDateString(), $start->endOfMonth()->toDateString()];
+    }
+
+    /** SQLite/Eloquent may persist a cast date as midnight datetime; keep month-end inclusive. */
+    private function inclusiveEnd(string $date): string
+    {
+        return $date.' 23:59:59';
     }
 
     /**

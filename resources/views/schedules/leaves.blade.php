@@ -86,17 +86,17 @@
 
 <form method="get" class="crm-toolbar" id="leavesFilter">
     <input type="hidden" name="view" value="{{ $viewMode }}" data-crm-view-input="leaves-view">
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         @foreach (['pending', 'approved', 'rejected', 'cancelled'] as $statusOption)
             <option value="{{ $statusOption }}" @selected($statusFilter === $statusOption)>{{ $crm_label('leave_status', $statusOption) }}</option>
         @endforeach
     </select>
     <label class="form-label mb-0 ms-2 me-1" for="lv-month">{{ __('Месяц') }}</label>
-    <select id="lv-month" name="month" class="form-select" onchange="this.form.submit()">
+    <select id="lv-month" name="month" class="form-select" data-auto-submit>
         @for($m=1;$m<=12;$m++)<option value="{{ $m }}" @selected($m===$month)>{{ $monthNames[$m] }}</option>@endfor
     </select>
-    <input type="number" name="year" value="{{ $year }}" class="form-control" style="width:6.5rem" min="2020" max="2100" onchange="this.form.submit()">
+    <input type="number" name="year" value="{{ $year }}" class="form-control" style="width:6.5rem" min="2020" max="2100" data-auto-submit>
     <div class="crm-toolbar__spacer"></div>
     <span class="text-secondary small">{{ __('Показано') }} {{ $leaves->count() }} {{ __('из') }} {{ $leaves->total() }}</span>
 </form>
@@ -258,7 +258,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 document.addEventListener('DOMContentLoaded', function () {
     var input = document.querySelector('[data-crm-view-input="leaves-view"]');
     var container = document.querySelector('[data-crm-view-container="leaves-view"]');

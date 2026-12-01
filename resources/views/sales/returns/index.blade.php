@@ -60,13 +60,13 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __('Номер возврата или заказа…') }}" aria-label="{{ __('Поиск возвратов') }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         @foreach ($statuses as $statusCase)
             <option value="{{ $statusCase->value }}" @selected($status === $statusCase->value)>{{ $crm_label('sales_return_status', $statusCase->value) }}</option>
         @endforeach
     </select>
-    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" onchange="this.form.submit()">
+    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" data-auto-submit>
         @foreach ([10, 25, 50, 100] as $perPage)
             <option value="{{ $perPage }}" @selected((int) $returns->perPage() === $perPage)>{{ $perPage }} {{ __('записей') }}</option>
         @endforeach

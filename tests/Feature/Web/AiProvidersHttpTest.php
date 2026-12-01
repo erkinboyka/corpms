@@ -59,6 +59,8 @@ class AiProvidersHttpTest extends TestCase
                     'default_model' => 'openai/gpt-oss-120b',
                     'image_model' => '',
                     'embedding_model' => '',
+                    'data_classification_ceiling' => 'confidential',
+                    'is_local' => 1,
                     'timeout' => 30,
                 ],
                 [
@@ -87,6 +89,8 @@ class AiProvidersHttpTest extends TestCase
         self::assertStringStartsWith('enc:v1:', $stored->getRawOriginal('api_key'));
         self::assertSame('sk-groq-secret', $stored->api_key);
         self::assertSame(['openai/gpt-oss-120b', 'llama-3.3-70b'], $stored->modelList());
+        self::assertSame('confidential', $stored->dataClassificationCeiling());
+        self::assertTrue((bool) $stored->is_local);
 
         $audit = DB::table('audit_logs')
             ->where('action', 'settings.updated')

@@ -334,7 +334,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     // ScheduleController ждёт H:i:s, а <input type="time"> отдаёт H:i —
     // дополняем секунды перед отправкой (повторный падинг безопасен: 8 символов не трогаем).

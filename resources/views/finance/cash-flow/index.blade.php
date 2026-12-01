@@ -18,8 +18,8 @@
 </div>
 
 <form method="get" class="crm-toolbar">
-    <input type="month" name="from" class="form-control" value="{{ substr($from ?? $forecast['from'], 0, 7) }}" aria-label="{{ __('Начало прогноза') }}" onchange="this.form.submit()">
-    <select name="months" class="form-select" aria-label="{{ __('Месяцев') }}" onchange="this.form.submit()">
+    <input type="month" name="from" class="form-control" value="{{ substr($from ?? $forecast['from'], 0, 7) }}" aria-label="{{ __('Начало прогноза') }}" data-auto-submit>
+    <select name="months" class="form-select" aria-label="{{ __('Месяцев') }}" data-auto-submit>
         @for ($option = 1; $option <= 12; $option++)
             <option value="{{ $option }}" @selected((int) $months === $option)>{{ $option }} {{ __('мес.') }}</option>
         @endfor

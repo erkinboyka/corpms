@@ -131,7 +131,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.LMS_I18N = Object.assign(window.LMS_I18N || {}, {
         drawFailed: @json(__('Не удалось сохранить штрих')),
         eraseFailed: @json(__('Не удалось удалить элемент')),

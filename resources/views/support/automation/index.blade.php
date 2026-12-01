@@ -55,13 +55,13 @@
 </div>
 
 <form method="get" class="crm-toolbar d-print-none">
-    <select name="trigger" class="form-select" aria-label="{{ __('Триггер') }}" onchange="this.form.submit()">
+    <select name="trigger" class="form-select" aria-label="{{ __('Триггер') }}" data-auto-submit>
         <option value="">{{ __('Все триггеры') }}</option>
         @foreach ($triggers as $trigger)
             <option value="{{ $trigger->value }}" @selected(request('trigger') === $trigger->value)>{{ $triggerLabels[$trigger->value] ?? $trigger->value }}</option>
         @endforeach
     </select>
-    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" onchange="this.form.submit()">
+    <select name="per_page" class="form-select" aria-label="{{ __('Записей на странице') }}" data-auto-submit>
         @foreach ([10, 25, 50, 100] as $perPage)
             <option value="{{ $perPage }}" @selected((int) request('per_page', 25) === $perPage)>{{ $perPage }} {{ __('записей') }}</option>
         @endforeach
@@ -176,7 +176,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /* Простая форма правил: пользователь выбирает условия и шаги, а перед
        отправкой собираются компактные JSON-поля, ожидаемые сервисом. */
     (function () {

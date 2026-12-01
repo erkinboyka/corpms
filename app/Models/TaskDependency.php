@@ -13,6 +13,11 @@ class TaskDependency extends Model
 
     protected $guarded = []; // Octane-safe: строгие fillable добавим по мере BR-проверок
 
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class, 'company_id');
+    }
+
     public function task(): BelongsTo
     {
         return $this->belongsTo(Task::class, 'task_id');

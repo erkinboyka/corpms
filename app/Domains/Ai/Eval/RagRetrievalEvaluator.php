@@ -7,6 +7,7 @@ namespace App\Domains\Ai\Eval;
 use App\Domains\Ai\Services\AiProviderService;
 use App\Domains\Ai\Services\AttachmentTextExtractor;
 use App\Domains\Ai\Services\DocumentRagService;
+use App\Domains\Ai\Services\SensitiveDataGateway;
 use App\Domains\Analytics\Services\AnalyticsService;
 use App\Models\Company;
 use App\Models\Document;
@@ -214,10 +215,10 @@ final class RagRetrievalEvaluator
     /** Реальный сервис поиска, но без обращения к /embeddings. */
     private function keywordRag(): DocumentRagService
     {
-        return new class($this->analytics, $this->permissions, $this->extractor, $this->providers) extends DocumentRagService
+        return new class($this->analytics, $this->permissions, $this->extractor, $this->providers, app(SensitiveDataGateway::class)) extends DocumentRagService
         {
             /** @param array<int, string> $input */
-            protected function embed(array $input): ?array
+            protected function embed(array $input, string $classification = 'internal'): ?array
             {
                 return null;
             }

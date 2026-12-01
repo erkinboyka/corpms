@@ -49,14 +49,14 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Номер, клиент, контрагент…") }}" aria-label="{{ __("Поиск счетов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="open" @selected($status === 'open')>{{ __('К оплате') }}</option>
         <option value="draft" @selected($status === 'draft')>{{ __('Черновики') }}</option>
         <option value="paid" @selected($status === 'paid')>{{ __('Оплаченные') }}</option>
         <option value="cancelled" @selected($status === 'cancelled')>{{ __('Отменённые') }}</option>
         <option value="all" @selected($status === 'all')>{{ __('Все') }}</option>
     </select>
-    <select name="kind" class="form-select" aria-label="{{ __("Вид") }}" onchange="this.form.submit()">
+    <select name="kind" class="form-select" aria-label="{{ __("Вид") }}" data-auto-submit>
         <option value="">{{ __('Все виды') }}</option>
         @foreach ($kinds as $kindOption)
             <option value="{{ $kindOption->value }}" @selected($kind === $kindOption->value)>{{ $crm_label('fin_invoice_kind', $kindOption->value) }}</option>

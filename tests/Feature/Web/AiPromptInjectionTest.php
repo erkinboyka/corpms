@@ -6,6 +6,7 @@ namespace Tests\Feature\Web;
 
 use App\Domains\Ai\Services\DocumentRagService;
 use App\Models\AiConversation;
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\Document;
 use App\Models\DocumentCategory;
@@ -103,6 +104,33 @@ final class AiPromptInjectionTest extends TestCase
             return str_contains($all, 'history')
                 && preg_match('/<untrusted_data[^>]*>.*'.preg_quote(self::PAYLOAD, '/').'.*<\/untrusted_data>/su', $all) === 1;
         });
+    }
+
+    public function test_outbound_llm_prompt_masks_sensitive_values_before_transport(): void
+    {
+        $this->enableLlm();
+        $secret = 'sk-sensitive-token-123456';
+        $email = 'anna.private@example.test';
+
+        $this->post('/ai', ['question' => "Мой e-mail $email, ключ $secret"])->assertRedirect();
+
+        Http::assertSent(function ($request) use ($secret, $email): bool {
+            $payload = (string) json_encode($request->data()['messages'], JSON_UNESCAPED_UNICODE);
+
+            return ! str_contains($payload, $secret)
+                && ! str_contains($payload, $email)
+                && str_contains($payload, '[SECRET_1]')
+                && str_contains($payload, '[EMAIL_1]');
+        });
+
+        $conversation = AiConversation::query()->sole();
+        self::assertStringNotContainsString($secret, (string) $conversation->question);
+        self::assertStringNotContainsString($email, (string) $conversation->question);
+        self::assertStringContainsString('[SECRET_1]', (string) $conversation->question);
+
+        $audit = AuditLog::query()->where('action', 'ai.asked')->sole();
+        self::assertStringNotContainsString($secret, (string) json_encode($audit->new_value, JSON_UNESCAPED_UNICODE));
+        self::assertStringNotContainsString($email, (string) json_encode($audit->new_value, JSON_UNESCAPED_UNICODE));
     }
 
     private function indexDocumentWithPayload(): void

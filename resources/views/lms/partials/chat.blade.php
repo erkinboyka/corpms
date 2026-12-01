@@ -31,7 +31,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.LMS_I18N = Object.assign(window.LMS_I18N || {}, {
         chatEmpty: @json(__('Пока нет сообщений. Напишите первым')),
         chatFailed: @json(__('Не удалось отправить сообщение')),

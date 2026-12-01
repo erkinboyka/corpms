@@ -15,7 +15,7 @@
     <meta property="og:title" content="{{ config('brand.name') }} — {{ config('brand.slogan') }}">
     <meta property="og:description" content="{{ __('Познакомьтесь с :brand. Пройдите рабочий день от отметки о приходе до отчёта руководителя.', ['brand' => config('brand.name')]) }}">
     <meta property="og:url" content="{{ config('brand.domain') }}/">
-    <script type="application/ld+json">
+    <script nonce="{{ $cspNonce ?? '' }}" type="application/ld+json">
         {!! json_encode([
             '@context' => 'https://schema.org',
             '@type' => 'Organization',
@@ -26,7 +26,7 @@
     </script>
     <link rel="icon" href="/assets/bm-mark.svg" type="image/svg+xml">
     <link rel="preload" href="/assets/vendor/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         try {
             const theme = localStorage.getItem('crm-theme');
             document.documentElement.dataset.bsTheme = ['light','dark'].includes(theme) ? theme : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -107,7 +107,7 @@
         ],
     ];
 @endphp
-<script type="application/json" id="landing-i18n">{!! json_encode($landingI18n, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+<script nonce="{{ $cspNonce ?? '' }}" type="application/json" id="landing-i18n">{!! json_encode($landingI18n, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 <a class="skip" href="#main">{{ __('К содержанию') }}</a>
 <header class="mast">
     <div class="wrap mast-inner">
@@ -298,7 +298,7 @@
 </main>
 <footer class="wrap footer"><a class="brand" href="{{ route('welcome') }}">@include('partials.workspace-mark')<b>{{ config('brand.name') }}</b></a><span class="text-secondary">© {{ config('brand.copyright_year') }} {{ config('brand.legal_owner') }} · {{ config('brand.slogan') }}</span><a href="#top">{{ __('Наверх') }} <i class="ti ti-arrow-up"></i></a></footer>
 @if (config('corpms.service_worker.enabled'))
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
             navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});

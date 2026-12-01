@@ -21,7 +21,39 @@ class BiMetricsController extends Controller
         protected PermissionService $permissions,
     ) {}
 
-    /** Таблица срезов по всем метрикам за месяц. */
+    /** BI-02: каталог KPI с происхождением/формулой и сверка с источниками. */
+    public function catalog(Request $request): View
+    {
+        $me = $request->user()->employee;
+        \assert($me !== null);
+
+        $companyId = (int) $me->company_id;
+        $month = (string) $request->query('month', now()->format('Y-m'));
+
+        if (preg_match('/^\\d{4}-\\d{2}$/', $month) !== 1) {
+            $month = now()->format('Y-m');
+        }
+
+        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01');
+        $from = $start->startOfMonth()->toDateString();
+        $to = $start->endOfMonth()->toDateString();
+
+        if ($request->boolean('rebuild')) {
+            $this->bi->rebuild($companyId, $from, $to);
+        }
+
+        $reconciliation = $this->bi->reconcile($companyId, $from, $to);
+
+        return view('bi.catalog', [
+            'catalog' => $this->bi->catalog(),
+            'month' => $month,
+            'from' => $from,
+            'to' => $to,
+            'reconciliation' => $reconciliation,
+            'canManage' => $this->permissions->check($request->user(), 'bi.manage'),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $me = $request->user()->employee;

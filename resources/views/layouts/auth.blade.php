@@ -9,7 +9,7 @@
     <title>@yield('title', config('brand.name')) — {{ config('brand.name') }}</title>
 
     {{-- тема до отрисовки (без «вспышки») --}}
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function () {
             try {
                 var t = localStorage.getItem('crm-theme');

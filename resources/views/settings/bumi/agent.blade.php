@@ -114,7 +114,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     document.addEventListener('click', function (event) {
         var button = event.target.closest && event.target.closest('[data-bumi-copy]');
         if (!button || !navigator.clipboard) { return; }

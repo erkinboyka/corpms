@@ -91,7 +91,7 @@
 </div>
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.LMS_I18N = Object.assign(window.LMS_I18N || {}, {
         meetConnecting: @json(__('Подключаем камеру и микрофон…')),
         meetConnected: @json(__('Вы в комнате')),

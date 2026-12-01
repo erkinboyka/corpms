@@ -383,6 +383,15 @@
 - Новых прав не добавлено: используются `tasks.view`, `tasks.create`, `tasks.manage`. Сайдбар, подписи enum/аудита и типы уведомлений подключены точечно; legacy Tabler-разметка сохранена, без `backdrop-filter` в новых модалках.
 - Тесты: `TaskCategoryTest`, `TaskChecklistTest`, `TaskReminderTest`, `TaskRecurrenceTest` — 19/19 (97 assertions); task/RBAC regression — 53/53 (278 assertions); полный suite 1018/1018 (7423 assertions). Локальные миграции применены, `GET /dashboard`, `/tasks/categories`, `/tasks/mine` возвращают 200. Реальные email/Telegram, календарные исключения, редактирование серии и приёмка на целевом хосте не подтверждены.
 
+### PRJ-01 — закрыто 01.12.2026
+
+- Миграция `2026_12_01_000001_add_company_id_to_task_dependencies.php` добавляет `company_id` и индексы в уже существующую таблицу `task_dependencies`, бэкфиллит компанию из задачи и не создаёт параллельную модель связей. Проекты, участники, вехи, `tasks.project_id` и `fin_transactions.project_id` переиспользованы как есть.
+- `ProjectDependencyService` — добавление/удаление связи `finish_to_start` только для двух задач одного проекта и компании; самоссылка, дубль и цикл отклоняются под `lockForUpdate()` внутри транзакции. `ProjectTimelineService` строит детерминированный диапазон по `created_at`/`deadline` задач и `due_date` вех, задачи без срока учитываются как `undated_tasks`. `ProjectResourceLoadService` суммирует `allocation_percent` по открытым проектам, показывает открытые задачи и помечает нагрузку >100%; задачи, назначенные отделу, не учитываются.
+- `ProjectService::expenses()` отдаёт только `fin_transactions` с `project_id` и `direction=expense`; доходы проекта остаются в общих бюджетных итогах и не смешиваются с блоком расходов.
+- Веб: `ProjectController` передаёт timeline, ресурсы, расходы и зависимости в существующую карточку `resources/views/projects/show.blade.php`; `ProjectDependencyController` и маршруты под `projects.view`/`projects.manage`, изменения пишут аудит. Стили — в `public/assets/css/bm-ui.css` (`.bm-project-timeline`, `.bm-timeline__*`), legacy Tabler-разметка сохранена, без `backdrop-filter`.
+- Тесты: `tests/Feature/Web/ProjectPlanningHttpTest.php` — 5/5 (67 assertions): права, tenant-scope, самоссылка/дубль/цикл, timeline, ресурсная нагрузка и расходы. Существующие `ProjectsHttpTest` — 7/7 (76 assertions). Полный suite — 1032/1032 (7726 assertions). Локальная миграция применена, `GET /projects/{id}` с зависимостями и расходом возвращает 200.
+- Ограничение честно: зависимости информационные и не запускают авто-планирование, не блокируют старт задачи и не меняют сроки; ресурсная нагрузка не считает назначения на отдел; реальная приёмка Gantt на целевом хосте и мобильном не проводилась. Изменения остаются незакоммиченными и не запушенными.
+
 ## Источники research
 
 - OWASP LLM Top 10 2025; Prompt Injection Prevention Cheat Sheet; Multi-Tenant Security Cheat Sheet; Webhook Security Cheat Sheet.

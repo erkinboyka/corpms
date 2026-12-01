@@ -41,7 +41,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function () {
             var boxes = Array.prototype.slice.call(document.querySelectorAll('.otp-box'));
             var hidden = document.getElementById('otp-hidden');

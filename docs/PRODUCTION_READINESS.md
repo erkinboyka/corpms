@@ -12,7 +12,7 @@
 
 | Блок | Статус | Что должно быть подтверждено | Источник |
 |---|---|---|---|
-| Автотесты и стиль | Confirmed локально | Полный прогон 1018/1018 (7423 assertions), Pint и `git diff --check` зелёные; локальные результаты не заменяют staging | `docs/IMPROVEMENT_PLAN.md:84-94` |
+| Автотесты и стиль | Confirmed локально | Полный прогон 1032/1032 (7726 assertions), Pint и `git diff --check` зелёные; локальные результаты не заменяют staging | `docs/IMPROVEMENT_PLAN.md:82-103` |
 | Preflight | Confirmed по коду | Команда читает только `config()`, не печатает значения секретов; `--json` разрешён | `app/Console/Commands/CorpmsPreflight.php:12-13,17-19,47-52` |
 | Preflight — ключ/HTTPS/сессия/proxy | Confirmed тестами | Пустой `APP_KEY`, http `APP_URL`, insecure cookie, `TRUSTED_PROXIES=*`, Boost в prod должны падать | `tests/Feature/CorpmsPreflightTest.php:90,102,113,124,135,149` |
 | Доверенные proxy | Confirmed тестами | Доверять только `X-Forwarded-For/Proto/Port`; `X-Forwarded-Host/Prefix` не влияют на URL | `config/trustedproxy.php:5-10`, `tests/Feature/TrustedProxyHttpTest.php:38-45,48,71` |
@@ -31,23 +31,24 @@
 
 **No-go остаётся**, пока target-verification пункты не имеют факта: дата, ответственный, команда/вывод. Оценка **8/10** не повышается только фактом написания этого чеклиста. Дополнительный no-go: репозиторий публичный, а `AUDIT_REPORT/` уже есть в git.
 
-## 1.1. Локальные результаты 29.11.2026
+## 1.1. Локальные результаты 01.12.2026
 
 Эти проверки выполнены в рабочей директории, **не на production**:
 
 | Проверка | Результат |
 |---|---|
-| `php artisan test --do-not-cache-result` | 1018/1018 PASS, 7423 assertions |
+| `php artisan test --do-not-cache-result` | 1032/1032 PASS, 7726 assertions |
 | `php tools/verify-pint-baseline.php` | PASS: новых нарушений нет |
 | `git diff --check` | OK, только уже существующие CRLF-предупреждения в старых Blade-файлах |
 | `php artisan corpms:preflight --json --skip-config-cache` | exit 1, ожидаемо для локального окружения: `environment=local`, `debug` включён, `APP_URL` http, session/proxy не prod- hardened. `app_key`, `database`, `cache`, `queue`, `filesystem`, `config_cache`, `dev_tools`, `integrations` — ok |
-| `php artisan corpms:health --json` | exit 1: миграции применены локально (включая P1/ONB/AI-03/HR-03/PROC-02/FIN-03/TSK-01; FIN-03-индекс переименован из-за лимита длины имён MySQL), `database`/`migrations`/`storage` ok; queue 1, failed 8 (локальные остатки очереди). Это локальный факт, не доказательство prod-готовности |
+| `php artisan corpms:health --json` | exit 1: PRJ-01-миграция `2026_12_01_000001_add_company_id_to_task_dependencies` применена локально (всего P1/ONB/AI-03/HR-03/PROC-02/FIN-03/TSK-01/PRJ-01), `database`/`storage` ok; `migrations` — ожидает отдельная незавершённая AI-миграция `2026_12_01_000002_add_data_policy_to_ai_providers`, намеренно не применявшаяся в рамках PRJ-01; queue 1, failed 8 (локальные остатки очереди). Это локальный факт, не доказательство prod-готовности |
 | `GET /dashboard`, `/tasks/categories`, `/tasks/mine` на мигрированной локальной БД | 200 с сессией `ceo@corpms.demo` после применения всех миграций; не заменяет проверку на целевом хосте |
+| `GET /projects/{id}` на локальной MySQL | 200 с сессией `admin@corpms.demo` на временных данных в откатываемой транзакции: отрисованы timeline, зависимость задач, расход `fin_transactions` и блок ресурсов; только локальная проверка |
 | `php artisan route:list --name=tasks.categories` / `php artisan schedule:list` | 4 именованных маршрута категорий; `tasks.reminders-and-recurrence` зарегистрирован с `*/5 * * * *`; подтверждает локальную конфигурацию, но не факт работы target-host scheduler |
 | OCR в PATH нового shell | `tesseract`/`pdftoppm` не находятся; по абсолютным путям работают: Tesseract `5.5.3.20260724` (`eng/osd/rus`), Poppler `26.09.0` |
 | GitHub API `https://api.github.com/repos/erkinboyka/corpms` | `visibility: public`; `git ls-files AUDIT_REPORT` — 14 файлов |
 
-Локальные миграции применены 29.11.2026, чтобы устранить ошибку `Unknown column 'base_currency'` на `GET /dashboard`; staging/prod с обезличенными данными по-прежнему не проверялся. Preflight и health локально не являются доказательством prod-готовности.
+Локальные миграции применялись 29.11.2026 (устранение `Unknown column 'base_currency'` на `GET /dashboard`) и 01.12.2026 (PRJ-01 `task_dependencies.company_id`); staging/prod с обезличенными данными по-прежнему не проверялся. Preflight и health локально не являются доказательством prod-готовности.
 
 ## 2. Переменные окружения без секретов
 

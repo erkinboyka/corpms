@@ -107,6 +107,88 @@
     </div>
 </div>
 
+{{-- ===== Папки и теги (DOC-02) ===== --}}
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <div class="crm-form__section h-100">
+            <h3>{{ __('Папки') }} <span class="text-secondary fw-normal">({{ $folders->count() }})</span></h3>
+            <div class="crm-form__desc">{{ __('Разделы для документов внутри компании') }}</div>
+            @if ($canManageCategories)
+                <form method="post" action="{{ route('documents.folders.store') }}" class="crm-form__row mb-3" data-submit-guard>
+                    @csrf
+                    <div class="crm-form__field">
+                        <input type="text" name="name" class="form-control" placeholder="{{ __('Новая папка') }}" required>
+                    </div>
+                    <div class="crm-form__field" style="max-width:5rem;">
+                        <input type="text" name="color" class="form-control" placeholder="#206bc4">
+                    </div>
+                    <div class="crm-form__field d-flex align-items-end">
+                        <button class="btn btn-primary w-100 justify-content-center"><i class="ti ti-plus me-1"></i></button>
+                    </div>
+                </form>
+            @endif
+            <div class="crm-queue">
+                @forelse ($folders as $folder)
+                    <div class="crm-queue__item" style="--c: {{ $folder->color ?? 'var(--crm-info)' }};">
+                        <div class="crm-queue__body">
+                            <div class="crm-queue__title">{{ $folder->name }}</div>
+                            <div class="crm-queue__sub">{{ $folder->documents_count }} {{ __('док') }}</div>
+                        </div>
+                        @if ($canManageCategories)
+                            <form method="post" action="{{ route('documents.folders.destroy', $folder) }}" data-submit-guard data-confirm="{{ __('Удалить папку?') }}">
+                                @csrf
+                                @method('DELETE')
+                                <button class="btn btn-sm btn-ghost-danger"><i class="ti ti-trash"></i></button>
+                            </form>
+                        @endif
+                    </div>
+                @empty
+                    <div class="crm-queue__sub">{{ __('Папок пока нет') }}</div>
+                @endforelse
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="crm-form__section h-100">
+            <h3>{{ __('Теги') }} <span class="text-secondary fw-normal">({{ $tags->count() }})</span></h3>
+            <div class="crm-form__desc">{{ __('Метки для быстрого поиска документов') }}</div>
+            @if ($canManageCategories)
+                <form method="post" action="{{ route('documents.tags.store') }}" class="crm-form__row mb-3" data-submit-guard>
+                    @csrf
+                    <div class="crm-form__field">
+                        <input type="text" name="name" class="form-control" placeholder="{{ __('Новый тег') }}" required>
+                    </div>
+                    <div class="crm-form__field" style="max-width:5rem;">
+                        <input type="text" name="color" class="form-control" placeholder="#206bc4">
+                    </div>
+                    <div class="crm-form__field d-flex align-items-end">
+                        <button class="btn btn-primary w-100 justify-content-center"><i class="ti ti-plus me-1"></i></button>
+                    </div>
+                </form>
+            @endif
+            <div class="crm-queue">
+                @forelse ($tags as $tag)
+                    <div class="crm-queue__item" style="--c: {{ $tag->color ?? 'var(--crm-text-secondary)' }};">
+                        <div class="crm-queue__body">
+                            <div class="crm-queue__title">{{ $tag->name }}</div>
+                            <div class="crm-queue__sub">{{ $tag->documents_count }} {{ __('док') }}</div>
+                        </div>
+                        @if ($canManageCategories)
+                            <form method="post" action="{{ route('documents.tags.destroy', $tag) }}" data-submit-guard data-confirm="{{ __('Удалить тег?') }}">
+                                @csrf
+                                @method('DELETE')
+                                <button class="btn btn-sm btn-ghost-danger"><i class="ti ti-trash"></i></button>
+                            </form>
+                        @endif
+                    </div>
+                @empty
+                    <div class="crm-queue__sub">{{ __('Тегов пока нет') }}</div>
+                @endforelse
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- ===== Модалка категории ===== --}}
 @if ($canManageCategories)
 <div class="modal modal-blur fade" id="newCategory" tabindex="-1" role="dialog" aria-hidden="true">
@@ -266,7 +348,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /* Автодетект переменных: слова вида $name в тексте шаблона (TinyMCE
        шлёт crm:rich-input, см. corpms.js) автоматически попадают в поле
      «Переменные». Ручные значения (не из текста) сохраняются. */

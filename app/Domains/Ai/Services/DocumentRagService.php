@@ -10,6 +10,7 @@ use App\Models\DocumentChunk;
 use App\Models\DocumentRagIndex;
 use App\Models\DocumentVersion;
 use App\Models\Employee;
+use App\Shared\Enums\Confidentiality;
 use App\Support\AiEndpointGuard;
 use App\Support\PermissionService;
 use App\Support\PromptInjectionScanner;
@@ -52,6 +53,7 @@ class DocumentRagService
         protected PermissionService $permissions,
         protected AttachmentTextExtractor $extractor,
         protected AiProviderService $providers,
+        protected SensitiveDataGateway $sensitiveData,
     ) {}
 
     /* -------------------- индексация -------------------- */
@@ -127,7 +129,7 @@ class DocumentRagService
             }
         }
 
-        $vectors = $chunks === [] ? null : $this->embed(array_column($chunks, 'content'));
+        $vectors = $chunks === [] ? null : $this->embed(array_column($chunks, 'content'), $this->classificationFor($document));
         $embeddingModel = $vectors === null ? null : $this->embeddingModel();
 
         foreach ($chunks as $index => $chunk) {
@@ -191,7 +193,7 @@ class DocumentRagService
             ->where('company_id', $companyId)
             ->whereDoesntHave('chunks')
             ->limit(self::SELF_HEAL_LIMIT)
-            ->get(['id', 'company_id', 'title', 'document_number', 'reg_number', 'body', 'current_version_id']);
+            ->get(['id', 'company_id', 'title', 'document_number', 'reg_number', 'body', 'current_version_id', 'confidentiality']);
 
         $count = 0;
         foreach ($documents as $document) {
@@ -242,9 +244,11 @@ class DocumentRagService
 
         $this->indexMissing((int) $asker->company_id);
 
+        $credentials = $this->providers->credentials();
         $candidates = DocumentChunk::query()
             ->where('company_id', $asker->company_id)
             ->whereIn('document_id', BumiRecords::documents($asker)->select('id'))
+            ->whereHas('document', fn ($documents) => $documents->whereIn('confidentiality', $this->allowedConfidentialities($credentials)))
             ->with('document:id,company_id,title,document_number,reg_number')
             ->limit(2000)
             ->get();
@@ -441,7 +445,7 @@ class DocumentRagService
      * @param  array<int, string>  $input
      * @return array<int, array<int, float>>|null
      */
-    protected function embed(array $input): ?array
+    protected function embed(array $input, string $classification = 'internal'): ?array
     {
         $settings = app(SettingsService::class);
         $credentials = $this->providers->credentials();
@@ -450,7 +454,8 @@ class DocumentRagService
         $model = $credentials['embedding_model'] !== '' ? $credentials['embedding_model'] : $this->embeddingModel();
         $dimensions = $this->embeddingDimensions();
 
-        if ($baseUrl === '' || $apiKey === '' || $model === '' || ! AiEndpointGuard::isAllowed($baseUrl.'/embeddings')) {
+        if (! $this->sensitiveData->allowsClassification($classification, $credentials)
+            || $baseUrl === '' || $apiKey === '' || $model === '' || ! AiEndpointGuard::isAllowed($baseUrl.'/embeddings')) {
             return null;
         }
 
@@ -460,7 +465,7 @@ class DocumentRagService
 
         $payload = [
             'model' => $model,
-            'input' => array_values($input),
+            'input' => array_map(fn (string $value): string => $this->sensitiveData->redactForStorage($value), array_values($input)),
         ];
         if ($dimensions !== null) {
             $payload['dimensions'] = $dimensions;
@@ -516,6 +521,28 @@ class DocumentRagService
         $value = app(SettingsService::class)->get('corpms.ai.embedding_dimensions');
 
         return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
+    private function classificationFor(Document $document): string
+    {
+        $value = $document->confidentiality;
+        $value = $value instanceof Confidentiality ? $value->value : (string) $value;
+
+        return match ($value) {
+            'public' => 'public',
+            'confidential' => 'confidential',
+            'secret' => 'restricted',
+            default => 'internal',
+        };
+    }
+
+    /** @param array<string, mixed> $credentials @return list<string> */
+    private function allowedConfidentialities(array $credentials): array
+    {
+        return array_values(array_filter(['public', 'internal', 'confidential', 'secret'], fn (string $value): bool => $this->sensitiveData->allowsClassification(
+            $value === 'secret' ? 'restricted' : $value,
+            $credentials,
+        )));
     }
 
     /**

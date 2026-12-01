@@ -524,7 +524,7 @@
 @endsection
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     /* ===== Учёт времени (карточка на странице задачи) ===== */
     .task-timer__state {
         display: flex;
@@ -573,7 +573,7 @@
 @endpush
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         /* живой счётчик идущего учёта времени */
         document.querySelectorAll('.task-timer__counter[data-started]').forEach(function (el) {

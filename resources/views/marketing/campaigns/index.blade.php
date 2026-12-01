@@ -60,7 +60,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ request('q') }}" placeholder="{{ __('Название кампании…') }}" aria-label="{{ __('Поиск кампаний') }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __('Статус') }}" data-auto-submit>
         <option value="">{{ __('Все статусы') }}</option>
         @foreach ($statuses as $status)
             <option value="{{ $status->value }}" @selected(request('status') === $status->value)>{{ $statusLabels[$status->value] ?? $status->value }}</option>

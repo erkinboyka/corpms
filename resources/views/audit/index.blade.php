@@ -51,7 +51,7 @@
 <form method="get" class="crm-toolbar">
     <div>
         <label class="form-label" for="audit-action">{{ __('Действие') }}</label>
-        <select id="audit-action" name="action" class="form-select" onchange="this.form.submit()">
+        <select id="audit-action" name="action" class="form-select" data-auto-submit>
             <option value="">{{ __('все действия') }}</option>
             @forelse ($actions as $a)
                 <option value="{{ $a }}" @selected($action === $a)>{{ \App\Support\EnumLabels::label('audit_action', $a) }}</option>
@@ -62,7 +62,7 @@
     </div>
     <div>
         <label class="form-label" for="audit-user">{{ __('Пользователь') }}</label>
-        <select id="audit-user" name="user_id" class="form-select" onchange="this.form.submit()">
+        <select id="audit-user" name="user_id" class="form-select" data-auto-submit>
             <option value="">{{ __('любой') }}</option>
             @foreach ($users as $u)
                 <option value="{{ $u->id }}" @selected($userId == $u->id)>{{ $u->name }}</option>
@@ -71,11 +71,11 @@
     </div>
     <div>
         <label class="form-label" for="audit-from">{{ __('С') }}</label>
-        <input type="date" id="audit-from" name="from" value="{{ request('from') }}" class="form-control" onchange="this.form.submit()">
+        <input type="date" id="audit-from" name="from" value="{{ request('from') }}" class="form-control" data-auto-submit>
     </div>
     <div>
         <label class="form-label" for="audit-to">{{ __('По') }}</label>
-        <input type="date" id="audit-to" name="to" value="{{ request('to') }}" class="form-control" onchange="this.form.submit()">
+        <input type="date" id="audit-to" name="to" value="{{ request('to') }}" class="form-control" data-auto-submit>
     </div>
     <div class="crm-toolbar__spacer"></div>
     <span class="crm-toolbar__count">{{ __('Показано') }} {{ $logs->count() }} {{ __('из') }} {{ $logs->total() }}</span>

@@ -28,7 +28,7 @@
     </div>
     <div>
         <label class="form-label" for="req-status">{{ __('Статус') }}</label>
-        <select id="req-status" name="status" class="form-select" onchange="this.form.submit()">
+        <select id="req-status" name="status" class="form-select" data-auto-submit>
             <option value="">{{ __('все') }}</option>
             @foreach ($statuses as $status)
                 <option value="{{ $status->value }}" @selected($statusFilter === $status->value)>{{ $status->label() }}</option>

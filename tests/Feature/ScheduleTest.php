@@ -27,7 +27,7 @@ final class ScheduleTest extends TestCase
         return $out;
     }
 
-    public function test_schedule_contains_exactly_sixteen_named_jobs(): void
+    public function test_schedule_contains_exactly_seventeen_named_jobs(): void
     {
         $events = $this->events();
 
@@ -40,6 +40,7 @@ final class ScheduleTest extends TestCase
             'files.backup',
             'ops.health',
             'biometrics.prune-raw-payloads',
+            'ai.prune-history',
             'lms.prune',
             'audit.archive',
             'audit.archive.verify',
@@ -64,6 +65,7 @@ final class ScheduleTest extends TestCase
             'files.backup' => '40 3 * * *',
             'ops.health' => '*/15 * * * *',
             'biometrics.prune-raw-payloads' => '10 4 * * *',
+            'ai.prune-history' => '15 4 * * *',
             'lms.prune' => '20 4 * * *',
             'audit.archive' => '30 4 * * *',
             'audit.archive.verify' => '35 4 * * *',

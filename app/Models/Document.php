@@ -10,6 +10,7 @@ use App\Shared\Enums\DocumentStatus;
 use App\Shared\Enums\DocumentType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -33,6 +34,18 @@ class Document extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updated(function (self $document): void {
+            if ($document->wasChanged('confidentiality')) {
+                // Старые embedding могли быть построены для менее строгого
+                // класса. Удаляем их сразу; DocumentRagService восстановит
+                // индекс лениво уже с актуальной policy provider-а.
+                $document->chunks()->delete();
+            }
+        });
+    }
+
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class, 'company_id');
@@ -41,6 +54,37 @@ class Document extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(DocumentCategory::class, 'category_id');
+    }
+
+    /** DOC-02: папка документа в компании. */
+    public function folder(): BelongsTo
+    {
+        return $this->belongsTo(DocumentFolder::class, 'folder_id');
+    }
+
+    /** DOC-02: теги документа. */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(DocumentTag::class, 'document_tag', 'document_id', 'tag_id')
+            ->withTimestamps();
+    }
+
+    /** DOC-02: связанный клиент CRM. */
+    public function crmClient(): BelongsTo
+    {
+        return $this->belongsTo(CrmClient::class, 'crm_client_id');
+    }
+
+    /** DOC-02: связанная сделка CRM. */
+    public function crmDeal(): BelongsTo
+    {
+        return $this->belongsTo(CrmDeal::class, 'crm_deal_id');
+    }
+
+    /** DOC-02: связанный проект. */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class, 'project_id');
     }
 
     public function template(): BelongsTo

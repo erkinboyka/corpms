@@ -396,6 +396,8 @@ final class EnumLabels
         'profile.ai_filled' => 'Профиль заполнен с помощью ИИ',
         'profile.password_changed' => 'Пароль изменён',
         'profile.photo_changed' => 'Фото профиля изменено',
+        'project.dependency_added' => 'Зависимость задач добавлена',
+        'project.dependency_removed' => 'Зависимость задач удалена',
         'purchase.obligation_cancelled' => 'Отмена финансового обязательства',
         'purchase.obligation_created' => 'Создание финансового обязательства',
         'purchase.obligation_paid' => 'Оплата финансового обязательства',

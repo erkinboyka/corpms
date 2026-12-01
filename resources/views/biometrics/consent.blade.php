@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ __('Согласие на обработку биометрии') }} — {{ $employee->last_name }} {{ $employee->first_name }}</title>
-    <style>
+    <style nonce="{{ $cspNonce ?? '' }}">
         body { font-family: Arial, Helvetica, sans-serif; font-size: 12pt; line-height: 1.45; color: #1b2430; margin: 24px; }
         h1 { font-size: 16pt; margin: 0 0 4px; }
         h2 { font-size: 12pt; margin: 20px 0 6px; }
@@ -23,7 +23,7 @@
 </head>
 <body>
     <div class="no-print">
-        <button type="button" onclick="window.print()">{{ __('Печать / сохранить PDF') }}</button>
+        <button type="button" data-print>{{ __('Печать / сохранить PDF') }}</button>
         <p class="muted">{{ __('Подписанную форму можно загрузить как основание согласия в карточке сотрудника.') }}</p>
     </div>
 

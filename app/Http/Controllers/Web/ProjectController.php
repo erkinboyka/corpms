@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Audit\Services\AuditService;
+use App\Domains\Projects\Services\ProjectDependencyService;
+use App\Domains\Projects\Services\ProjectResourceLoadService;
 use App\Domains\Projects\Services\ProjectService;
+use App\Domains\Projects\Services\ProjectTimelineService;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\Employee;
@@ -33,6 +36,9 @@ class ProjectController extends Controller
 {
     public function __construct(
         protected ProjectService $projects,
+        protected ProjectTimelineService $timeline,
+        protected ProjectResourceLoadService $resourceLoad,
+        protected ProjectDependencyService $dependencies,
         protected PermissionService $permissions,
         protected AuditService $audit,
     ) {}
@@ -96,11 +102,17 @@ class ProjectController extends Controller
             'tasks' => static fn ($query) => $query->orderByDesc('id')->limit(100),
         ]);
 
+        $dependencies = $this->dependencies->forProject($project);
+
         return view('projects.show', [
             'project' => $project,
             'progress' => $this->projects->progress($project),
             'budget' => $this->projects->budget($project),
             'metrics' => $this->projects->metrics((int) $me->company_id),
+            'timeline' => $this->timeline->forProject($project),
+            'resourceLoad' => $this->resourceLoad->forProject($project),
+            'expenses' => $this->projects->expenses($project),
+            'dependencies' => $dependencies,
             'attachableTasks' => $this->projects->attachableTasks((int) $me->company_id),
             'employees' => $this->employees((int) $me->company_id),
             'departments' => $this->departments((int) $me->company_id),

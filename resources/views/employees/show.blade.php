@@ -475,7 +475,7 @@
 </div>
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     .crm-role-cards {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));

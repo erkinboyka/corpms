@@ -1,5 +1,6 @@
 <?php
 
+use App\Domains\Ai\Services\AiConversationRetentionService;
 use App\Domains\Attendance\Services\AttendanceService;
 use App\Domains\Biometric\Services\BiometricRetentionService;
 use App\Domains\Support\Services\SupportTicketService;
@@ -41,6 +42,11 @@ Schedule::command('corpms:health')->everyFifteenMinutes()->withoutOverlapping()-
 Schedule::call(function () {
     app(BiometricRetentionService::class)->pruneRawPayloads();
 })->name('biometrics.prune-raw-payloads')->dailyAt('04:10')->withoutOverlapping();
+
+// AI history stores only redacted payloads, but follows an explicit TTL as well.
+Schedule::call(function () {
+    app(AiConversationRetentionService::class)->prune();
+})->name('ai.prune-history')->dailyAt('04:15')->withoutOverlapping();
 
 // LMS: retention for high-volume realtime data; business records are preserved.
 Schedule::command('lms:prune')->dailyAt('04:20')->name('lms.prune')->withoutOverlapping();

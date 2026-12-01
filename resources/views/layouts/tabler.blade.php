@@ -24,7 +24,7 @@
     <meta property="og:url" content="{{ url()->current() }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @if (config('corpms.pwa.enabled') || config('corpms.service_worker.enabled'))
-        <script>
+        <script nonce="{{ $cspNonce ?? '' }}">
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function () {
                     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
@@ -45,7 +45,7 @@
     <title>@yield('title', config('brand.name')) — {{ config('brand.name') }}</title>
 
     {{-- тема до отрисовки (без «вспышки») --}}
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function () {
             try {
                 var t = localStorage.getItem('crm-theme');
@@ -76,7 +76,7 @@
     <link rel="stylesheet" href="/assets/css/tokens.css?v34">
     <link rel="stylesheet" href="/assets/css/effects.css?v62">
     <link rel="stylesheet" href="/assets/css/corpms.css?v9">
-    <link rel="stylesheet" href="/assets/css/bm-ui.css?v28">
+    <link rel="stylesheet" href="/assets/css/bm-ui.css?v29">
     <link rel="stylesheet" href="/assets/css/ai-panel.css?v18">
     <link rel="stylesheet" href="/assets/css/motion.css?v8">
     <link rel="stylesheet" href="/assets/css/ui-fixes.css?v6">
@@ -442,7 +442,7 @@
              модалка с ошибкой переоткрывается автоматически (раньше после
              редиректа форма закрывалась и ошибку было не видно) --}}
         @if ($errors->any())
-            <script data-crm-validation-errors>
+            <script nonce="{{ $cspNonce ?? '' }}" data-crm-validation-errors>
                 document.addEventListener('DOMContentLoaded', function () {
                     var errors = @json($errors->messages());
                     var preferred = null;
@@ -493,12 +493,17 @@
         @endif
 
 @unless ($isQuietPage)
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.LMS_I18N = Object.assign(window.LMS_I18N || {}, {
         pulseOpen: @json(__('Открыть курс'))
     });
 </script>
 @endunless
+<script nonce="{{ $cspNonce ?? '' }}">
+document.addEventListener('change', function(e){ var t=e.target; if(t && t.hasAttribute('data-auto-submit') && t.form){ t.form.submit(); } });
+document.addEventListener('click', function(e){ var t=e.target && e.target.closest ? e.target.closest('[data-print]') : null; if(t){ window.print(); } });
+document.addEventListener('submit', function(e){ var f=e.target; var msg=f.getAttribute('data-confirm'); if(msg && !confirm(msg)){ e.preventDefault(); } });
+</script>
 @stack('scripts')
 </body>
 </html>

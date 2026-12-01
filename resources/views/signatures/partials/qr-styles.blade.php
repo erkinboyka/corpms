@@ -1,4 +1,4 @@
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     .signature-qr-card { max-width: 460px; margin: 0 auto; }
     .signature-qr-icon {
         width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center;

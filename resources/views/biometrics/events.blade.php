@@ -27,7 +27,7 @@
 </div>
 
 <form method="get" class="crm-toolbar">
-    <select name="device_id" class="form-select" aria-label="{{ __("Устройство") }}" onchange="this.form.submit()">
+    <select name="device_id" class="form-select" aria-label="{{ __("Устройство") }}" data-auto-submit>
         <option value="">{{ __('Все устройства') }}</option>
         @foreach ($devices as $device)
             <option value="{{ $device->id }}" @selected((int) request('device_id') === $device->id)>{{ $device->name }}</option>

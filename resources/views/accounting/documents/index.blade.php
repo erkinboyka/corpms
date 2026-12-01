@@ -25,7 +25,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Номер или контрагент…") }}" aria-label="{{ __("Поиск документов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="kind" class="form-select" aria-label="{{ __("Вид") }}" onchange="this.form.submit()">
+    <select name="kind" class="form-select" aria-label="{{ __("Вид") }}" data-auto-submit>
         <option value="">{{ __('Все виды') }}</option>
         @foreach ($kinds as $kindOption)
             <option value="{{ $kindOption->value }}" @selected($kind === $kindOption->value)>{{ $crm_label('acc_document_kind', $kindOption->value) }}</option>

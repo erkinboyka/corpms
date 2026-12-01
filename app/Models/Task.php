@@ -126,4 +126,16 @@ class Task extends Model
     {
         return $this->hasMany(TaskDelegation::class, 'task_id');
     }
+
+    /** @return HasMany<TaskDependency, $this> */
+    public function dependencies(): HasMany
+    {
+        return $this->hasMany(TaskDependency::class, 'task_id');
+    }
+
+    /** @return HasMany<TaskDependency, $this> */
+    public function dependents(): HasMany
+    {
+        return $this->hasMany(TaskDependency::class, 'depends_on_task_id');
+    }
 }

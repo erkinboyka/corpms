@@ -8,6 +8,8 @@
     $defaultModel = $provider?->default_model ?? '';
     $imageModel = $provider?->image_model ?? '';
     $embeddingModel = $provider?->embedding_model ?? '';
+    $dataClassificationCeiling = $provider?->dataClassificationCeiling() ?? 'internal';
+    $isLocal = (bool) ($provider?->is_local ?? false);
     $timeout = $provider?->timeout ?? 30;
     $active = $provider && ((int) ($activeId ?? 0) === (int) $provider->id);
 @endphp
@@ -68,6 +70,21 @@
             <label class="form-label mb-1">{{ __('Таймаут, сек') }}</label>
             <input type="number" class="form-control" min="5" max="300" name="ai_providers[{{ $suffix }}][timeout]"
                    value="{{ $timeout }}" @disabled(!$canManage)>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">{{ __('Макс. класс данных') }}</label>
+            <select class="form-select" name="ai_providers[{{ $suffix }}][data_classification_ceiling]" @disabled(!$canManage)>
+                @foreach(['public', 'internal', 'confidential', 'restricted'] as $classification)
+                    <option value="{{ $classification }}" @selected($dataClassificationCeiling === $classification)>{{ $classification }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-end pb-2">
+            <input type="hidden" name="ai_providers[{{ $suffix }}][is_local]" value="0">
+            <label class="form-check m-0">
+                <input class="form-check-input" type="checkbox" name="ai_providers[{{ $suffix }}][is_local]" value="1" @checked($isLocal) @disabled(!$canManage)>
+                <span class="form-check-label">{{ __('Локальный / выделенный контур') }}</span>
+            </label>
         </div>
     </div>
 </div>

@@ -28,7 +28,7 @@
 </div>
 
 <form method="get" class="crm-toolbar">
-    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" onchange="this.form.submit()">
+    <input type="month" name="month" class="form-control" value="{{ $month }}" aria-label="{{ __("Месяц") }}" data-auto-submit>
     <button class="btn btn-ghost-secondary"><i class="ti ti-calendar me-1"></i>{{ __('Показать месяц') }}</button>
 </form>
 
@@ -108,7 +108,7 @@
 @endpush
 
 @push('scripts')
-<script>document.body.classList.add('bi-page');</script>
+<script nonce="{{ $cspNonce ?? '' }}">document.body.classList.add('bi-page');</script>
 <script src="/assets/js/bumi-bi-panel.js?v=7"></script>
 @endpush
 @endsection

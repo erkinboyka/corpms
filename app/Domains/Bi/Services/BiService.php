@@ -38,15 +38,15 @@ class BiService
      * @var array<string, array{label:string, unit:string, kind:string}>
      */
     public const METRICS = [
-        'finance_income' => ['label' => 'Доходы', 'unit' => 'money', 'kind' => 'event'],
-        'finance_expense' => ['label' => 'Расходы', 'unit' => 'money', 'kind' => 'event'],
-        'deals_won_count' => ['label' => 'Выигранные сделки', 'unit' => 'count', 'kind' => 'event'],
-        'deals_won_amount' => ['label' => 'Сумма выигранных сделок', 'unit' => 'money', 'kind' => 'event'],
-        'invoices_paid' => ['label' => 'Оплаты по счетам', 'unit' => 'money', 'kind' => 'event'],
-        'tasks_completed' => ['label' => 'Завершено задач', 'unit' => 'count', 'kind' => 'event'],
-        'headcount' => ['label' => 'Штат', 'unit' => 'count', 'kind' => 'snapshot'],
-        'projects_active' => ['label' => 'Активные проекты', 'unit' => 'count', 'kind' => 'snapshot'],
-        'inventory_value' => ['label' => 'Стоимость запасов', 'unit' => 'money', 'kind' => 'snapshot'],
+        'finance_income' => ['label' => 'Доходы', 'unit' => 'money', 'kind' => 'event', 'origin' => 'fin_transactions (direction=income)', 'formula' => 'SUM(amount) по дням occurred_at'],
+        'finance_expense' => ['label' => 'Расходы', 'unit' => 'money', 'kind' => 'event', 'origin' => 'fin_transactions (direction=expense)', 'formula' => 'SUM(amount) по дням occurred_at'],
+        'deals_won_count' => ['label' => 'Выигранные сделки', 'unit' => 'count', 'kind' => 'event', 'origin' => 'crm_deals (stage=won)', 'formula' => 'COUNT(*) по дням closed_at'],
+        'deals_won_amount' => ['label' => 'Сумма выигранных сделок', 'unit' => 'money', 'kind' => 'event', 'origin' => 'crm_deals (stage=won)', 'formula' => 'SUM(amount) по дням closed_at'],
+        'invoices_paid' => ['label' => 'Оплаты по счетам', 'unit' => 'money', 'kind' => 'event', 'origin' => 'fin_payments', 'formula' => 'SUM(amount) по дням paid_at'],
+        'tasks_completed' => ['label' => 'Завершено задач', 'unit' => 'count', 'kind' => 'event', 'origin' => 'tasks (status=completed)', 'formula' => 'COUNT(*) по дням completed_at'],
+        'headcount' => ['label' => 'Штат', 'unit' => 'count', 'kind' => 'snapshot', 'origin' => 'employees (status=active)', 'formula' => 'COUNT(*) на дату среза'],
+        'projects_active' => ['label' => 'Активные проекты', 'unit' => 'count', 'kind' => 'snapshot', 'origin' => 'projects (open)', 'formula' => 'COUNT(*) на дату среза'],
+        'inventory_value' => ['label' => 'Стоимость запасов', 'unit' => 'money', 'kind' => 'snapshot', 'origin' => 'inventory (остатки)', 'formula' => 'Сумма остатков на дату среза'],
     ];
 
     /**
@@ -74,10 +74,11 @@ class BiService
     {
         $from = CarbonImmutable::parse($from)->toDateString();
         $to = CarbonImmutable::parse($to)->toDateString();
+        $inclusiveTo = $this->inclusiveEnd($to);
 
         BiMetric::query()
             ->where('company_id', $companyId)
-            ->whereBetween('metric_date', [$from, $to])
+            ->whereBetween('metric_date', [$from, $inclusiveTo])
             ->delete();
 
         $daily = [];
@@ -94,7 +95,7 @@ class BiService
         $income = FinTransaction::query()
             ->where('company_id', $companyId)
             ->where('direction', 'income')
-            ->whereBetween('occurred_at', [$from, $to])
+            ->whereBetween('occurred_at', [$from, $inclusiveTo])
             ->selectRaw('occurred_at as d, SUM(amount) as v')
             ->groupBy('occurred_at')
             ->get();
@@ -106,7 +107,7 @@ class BiService
         $expense = FinTransaction::query()
             ->where('company_id', $companyId)
             ->where('direction', 'expense')
-            ->whereBetween('occurred_at', [$from, $to])
+            ->whereBetween('occurred_at', [$from, $inclusiveTo])
             ->selectRaw('occurred_at as d, SUM(amount) as v')
             ->groupBy('occurred_at')
             ->get();
@@ -118,7 +119,7 @@ class BiService
         $won = CrmDeal::query()
             ->where('company_id', $companyId)
             ->where('stage', CrmDealStage::Won->value)
-            ->whereBetween('closed_at', [$from, $to])
+            ->whereBetween('closed_at', [$from, $inclusiveTo])
             ->selectRaw('closed_at as d, COUNT(*) as c, SUM(amount) as v')
             ->groupBy('closed_at')
             ->get();
@@ -130,7 +131,7 @@ class BiService
 
         $paid = FinPayment::query()
             ->where('company_id', $companyId)
-            ->whereBetween('paid_at', [$from, $to])
+            ->whereBetween('paid_at', [$from, $inclusiveTo])
             ->selectRaw('paid_at as d, SUM(amount) as v')
             ->groupBy('paid_at')
             ->get();
@@ -195,7 +196,7 @@ class BiService
     {
         $rows = BiMetric::query()
             ->where('company_id', $companyId)
-            ->whereBetween('metric_date', [$from, $to])
+            ->whereBetween('metric_date', [$from, $this->inclusiveEnd($to)])
             ->get()
             ->groupBy('code');
 
@@ -214,6 +215,84 @@ class BiService
     }
 
     /**
+     * BI-02: сверка витрины с источниками. Возвращает для каждой метрики
+     * значение из BI, значение, пересчитанное напрямую по источнику, и разницу.
+     *
+     * @return array<int, array{code:string, label:string, bi:float, source:float, diff:float, ok:bool}>
+     */
+    public function reconcile(int $companyId, string $from, string $to): array
+    {
+        $from = CarbonImmutable::parse($from)->toDateString();
+        $to = CarbonImmutable::parse($to)->toDateString();
+        $inclusiveTo = $this->inclusiveEnd($to);
+
+        $biTotals = $this->totals($companyId, $from, $to);
+
+        $source = [];
+
+        $source['finance_income'] = (float) FinTransaction::query()
+            ->where('company_id', $companyId)
+            ->where('direction', 'income')
+            ->whereBetween('occurred_at', [$from, $inclusiveTo])
+            ->sum('amount');
+
+        $source['finance_expense'] = (float) FinTransaction::query()
+            ->where('company_id', $companyId)
+            ->where('direction', 'expense')
+            ->whereBetween('occurred_at', [$from, $inclusiveTo])
+            ->sum('amount');
+
+        $won = CrmDeal::query()
+            ->where('company_id', $companyId)
+            ->where('stage', CrmDealStage::Won->value)
+            ->whereBetween('closed_at', [$from, $inclusiveTo])
+            ->selectRaw('COUNT(*) as c, COALESCE(SUM(amount),0) as v')
+            ->first();
+        $source['deals_won_count'] = (float) ($won->c ?? 0);
+        $source['deals_won_amount'] = (float) ($won->v ?? 0);
+
+        $source['invoices_paid'] = (float) FinPayment::query()
+            ->where('company_id', $companyId)
+            ->whereBetween('paid_at', [$from, $inclusiveTo])
+            ->sum('amount');
+
+        $source['tasks_completed'] = (float) Task::query()
+            ->where('company_id', $companyId)
+            ->where('status', 'completed')
+            ->whereNotNull('completed_at')
+            ->whereRaw('DATE(completed_at) BETWEEN ? AND ?', [$from, $to])
+            ->count();
+
+        $source['headcount'] = (float) Employee::query()
+            ->where('company_id', $companyId)
+            ->where('status', 'active')
+            ->count();
+
+        $source['projects_active'] = (float) Project::query()
+            ->where('company_id', $companyId)
+            ->open()
+            ->count();
+
+        $source['inventory_value'] = (float) $this->inventoryValue($companyId);
+
+        $rows = [];
+        foreach (self::METRICS as $code => $meta) {
+            $bi = round((float) ($biTotals[$code] ?? 0), 2);
+            $src = round((float) ($source[$code] ?? 0), 2);
+            $rows[] = [
+                'code' => $code,
+                'label' => $meta['label'],
+                'bi' => $bi,
+                'source' => $src,
+                'diff' => round($bi - $src, 2),
+                'ok' => abs($bi - $src) < 0.005,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Дневной ряд метрики: ['Y-m-d' => value].
      *
      * @return Collection<string, float>
@@ -223,7 +302,7 @@ class BiService
         return BiMetric::query()
             ->where('company_id', $companyId)
             ->where('code', $code)
-            ->whereBetween('metric_date', [$from, $to])
+            ->whereBetween('metric_date', [$from, $this->inclusiveEnd($to)])
             ->orderBy('metric_date')
             ->get()
             ->mapWithKeys(static fn (BiMetric $row): array => [$row->metric_date->toDateString() => (float) $row->value]);
@@ -407,5 +486,11 @@ class BiService
             ->where('company_id', $companyId)
             ->get()
             ->sum(static fn (Product $product): float => (float) ($stock[$product->id] ?? 0) * (float) $product->price), 2);
+    }
+
+    /** SQLite/Eloquent may persist a cast date as midnight datetime; keep period end inclusive. */
+    private function inclusiveEnd(string $date): string
+    {
+        return $date.' 23:59:59';
     }
 }

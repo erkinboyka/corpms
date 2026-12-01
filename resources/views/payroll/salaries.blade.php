@@ -362,7 +362,7 @@
 </div>
 
 @push('styles')
-<style>
+<style nonce="{{ $cspNonce ?? '' }}">
     /* ===== Экранный поток «Оклады и компоненты» (scoped) ===== */
 
     /* --- Стикер-переключатель --- */
@@ -537,7 +537,7 @@
 @endpush
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         var flow = document.getElementById('pay-flow');
         if (!flow) { return; }
@@ -629,7 +629,7 @@
         show(stepFromHash() || 1, { hash: false });
     })();
 </script>
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         var calc = document.getElementById('nc-calc');
         if (!calc) { return; }

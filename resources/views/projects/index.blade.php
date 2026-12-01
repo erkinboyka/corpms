@@ -48,7 +48,7 @@
         <input type="search" name="q" class="form-control crm-search-input" value="{{ $search }}" placeholder="{{ __("Название или код…") }}" aria-label="{{ __("Поиск проектов") }}">
         <span class="input-icon-addon"><i class="ti ti-search"></i></span>
     </div>
-    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" onchange="this.form.submit()">
+    <select name="status" class="form-select" aria-label="{{ __("Статус") }}" data-auto-submit>
         <option value="open" @selected($status === 'open')>{{ __('В работе') }}</option>
         @foreach ($statuses as $statusOption)
             <option value="{{ $statusOption->value }}" @selected($status === $statusOption->value)>{{ $crm_label('project_status', $statusOption->value) }}</option>

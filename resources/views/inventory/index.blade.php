@@ -47,7 +47,7 @@
 <form method="get" class="crm-toolbar">
     <div>
         <label class="form-label" for="inv-warehouse">{{ __('Склад') }}</label>
-        <select id="inv-warehouse" name="warehouse" class="form-select" onchange="this.form.submit()">
+        <select id="inv-warehouse" name="warehouse" class="form-select" data-auto-submit>
             @forelse ($warehouses as $w)
                 <option value="{{ $w->id }}" @selected($warehouse !== null && $warehouse->id === $w->id)>{{ $w->name }} ({{ $w->code }})</option>
             @empty
